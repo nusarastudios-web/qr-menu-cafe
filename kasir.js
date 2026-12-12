@@ -271,7 +271,93 @@ function renderOrders() {
 function printerSetting() {
   try { return JSON.parse(localStorage.getItem("qrmenu-printer") || "{}"); } catch { return {}; }
 }
+// --- printer Bluetooth langsung dari web (Web Bluetooth + ESC/POS) ---
+let btPrinter = null; // { device, characteristic }
+const BT_SERVICES = [
+  0x18f0, 0xffe0, 0xff00,
+  "49535343-fe7d-4ae5-8fa9-9fafdf205e455", // ISSC transparent
+  "0000ff00-0000-1000-8000-00805f9b34fb",
+  "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+];
+async function hubungkanPrinterBluetooth() {
+  if (!navigator.bluetooth) {
+    alert("Browser ini tidak mendukung Bluetooth web. Pakai Chrome di Android/Windows, atau cetak lewat aplikasi RawBT.");
+    return;
+  }
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true, optionalServices: BT_SERVICES,
+    });
+    const server = await device.gatt.connect();
+    let characteristic = null;
+    for (const svcId of BT_SERVICES) {
+      try {
+        const svc = await server.getPrimaryService(svcId);
+        const chars = await svc.getCharacteristics();
+        characteristic = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse);
+        if (characteristic) break;
+      } catch { /* coba service berikutnya */ }
+    }
+    if (!characteristic) {
+      alert("Printer " + (device.name || "") + " terhubung tapi jalur cetaknya tidak dikenali browser. Kemungkinan printer ini Bluetooth klasik — pakai aplikasi RawBT untuk mencetak.");
+      return;
+    }
+    btPrinter = { device, characteristic };
+    device.addEventListener("gattserverdisconnected", () => { btPrinter = null; updateBtStatus(); });
+    updateBtStatus();
+    alert("Printer terhubung: " + (device.name || "printer Bluetooth") + ". Tombol Cetak Struk sekarang langsung mencetak ke printer ini.");
+  } catch (e) {
+    if (e && e.name !== "NotFoundError") alert("Gagal menghubungkan printer: " + e.message);
+  }
+}
+function updateBtStatus() {
+  const el = $("printer-bt-status");
+  if (el) el.textContent = btPrinter
+    ? "Terhubung: " + (btPrinter.device.name || "printer Bluetooth")
+    : "Belum ada printer Bluetooth terhubung di perangkat ini.";
+}
+function escposStruk(o) {
+  const lebar = printerSetting().lebar === "80" ? 48 : 32;
+  const enc = new TextEncoder();
+  const potong = (s) => String(s).slice(0, lebar);
+  const kiriKanan = (a, b) => {
+    a = String(a); b = String(b);
+    const spasi = Math.max(1, lebar - a.length - b.length);
+    return (a + " ".repeat(spasi) + b).slice(0, lebar);
+  };
+  const tgl = new Date(o.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  let t = "";
+  t += "\x1b@";                       // init
+  t += "\x1ba\x01\x1bE\x01" + potong(cafeInfo ? cafeInfo.name : "CAFE") + "\n\x1bE\x00";
+  t += potong("Pesanan Meja " + o.table + (o.guestName ? " - " + o.guestName : "")) + "\n";
+  t += potong(tgl + " WIB") + "\n";
+  t += "\x1ba\x00" + "-".repeat(lebar) + "\n";
+  for (const i of o.items || []) {
+    t += kiriKanan(i.qty + "x " + i.name, rupiah(i.price * i.qty)) + "\n";
+    if (i.variants && i.variants.length) t += potong("   " + i.variants.join(", ")) + "\n";
+    if (i.note) t += potong("   Catatan: " + i.note) + "\n";
+  }
+  t += "-".repeat(lebar) + "\n";
+  t += "\x1bE\x01" + kiriKanan("TOTAL", rupiah(o.total)) + "\n\x1bE\x00";
+  t += kiriKanan("Bayar", (o.payMethod === "qris" ? "QRIS" : "Tunai") + (o.paid ? " LUNAS" : "")) + "\n";
+  t += "-".repeat(lebar) + "\n\x1ba\x01Terima kasih\n\n\n\n";
+  t += "\x1dV\x00";                  // potong kertas (bila ada cutter)
+  return enc.encode(t);
+}
+async function cetakBluetooth(o) {
+  const data = escposStruk(o);
+  const ch = btPrinter.characteristic;
+  for (let i = 0; i < data.length; i += 180) {
+    const chunk = data.slice(i, i + 180);
+    if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(chunk);
+    else await ch.writeValue(chunk);
+  }
+}
 function printStruk(o) {
+  if (btPrinter) {
+    cetakBluetooth(o).catch((e) => alert("Gagal mencetak ke printer Bluetooth: " + e.message));
+    return;
+  }
   const set = printerSetting();
   const lebar = set.lebar === "80" ? "80" : "58";
   const tgl = new Date(o.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -548,6 +634,8 @@ $("btn-print").onclick = () => window.print();
   if ($("printer-lebar")) $("printer-lebar").value = set.lebar === "80" ? "80" : "58";
   if ($("printer-auto")) $("printer-auto").checked = !!set.auto;
 })();
+if ($("btn-bt-printer")) $("btn-bt-printer").onclick = hubungkanPrinterBluetooth;
+updateBtStatus();
 if ($("btn-save-printer")) $("btn-save-printer").onclick = () => {
   localStorage.setItem("qrmenu-printer", JSON.stringify({
     lebar: $("printer-lebar").value, auto: $("printer-auto").checked,
