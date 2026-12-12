@@ -223,6 +223,7 @@ function orderCard(summary) {
           body: JSON.stringify({ cafe: cafeSlug, id: summary.id, action }),
         });
         await refresh(); // omset + status langsung ter-update
+        if (action === "lunas" && printerSetting().auto) printStruk({ ...summary, paid: true });
       } catch (e) {
         alert(e.message);
         btn.disabled = false;
@@ -244,6 +245,13 @@ function orderCard(summary) {
     if (summary.status === "siap") addBtn("Selesai", "", "selesai");
     addBtn("Batalkan", "danger", "batal", `Batalkan pesanan Meja ${summary.table} (${rupiah(summary.total)})?`);
   }
+  if (summary.status !== "batal") {
+    const btnCetak = document.createElement("button");
+    btnCetak.className = "btn small ghost";
+    btnCetak.textContent = "Cetak Struk";
+    btnCetak.onclick = () => printStruk(summary);
+    actions.appendChild(btnCetak);
+  }
   foot.appendChild(actions);
   card.appendChild(foot);
   return card;
@@ -257,6 +265,33 @@ function renderOrders() {
   const histBox = $("orders-history");
   histBox.innerHTML = history.length ? "" : '<p class="empty">Belum ada riwayat hari ini.</p>';
   history.forEach((o) => histBox.appendChild(orderCard(o)));
+}
+
+// ---------- cetak struk printer mini ----------
+function printerSetting() {
+  try { return JSON.parse(localStorage.getItem("qrmenu-printer") || "{}"); } catch { return {}; }
+}
+function printStruk(o) {
+  const set = printerSetting();
+  const lebar = set.lebar === "80" ? "80" : "58";
+  const tgl = new Date(o.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const baris = (o.items || []).map((i) =>
+    `<div class="s-item"><span>${i.qty}x ${i.name}</span><span>${rupiah(i.price * i.qty)}</span></div>` +
+    (i.variants && i.variants.length ? `<div class="s-var">${i.variants.join(" \u00b7 ")}</div>` : "") +
+    (i.note ? `<div class="s-var">Catatan: ${i.note}</div>` : "")
+  ).join("");
+  $("struk-print").className = "struk-" + lebar;
+  $("struk-print").innerHTML =
+    `<div class="s-cafe">${cafeInfo ? cafeInfo.name : "CAFE"}</div>` +
+    `<div class="s-center">Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + o.guestName : ""}</div>` +
+    `<div class="s-center">${tgl} WIB</div>` +
+    `<div class="s-line"></div>${baris}<div class="s-line"></div>` +
+    `<div class="s-item s-total"><span>TOTAL</span><span>${rupiah(o.total)}</span></div>` +
+    `<div class="s-item"><span>Bayar</span><span>${o.payMethod === "qris" ? "QRIS" : "Tunai di kasir"}${o.paid ? " \u00b7 LUNAS" : ""}</span></div>` +
+    `<div class="s-line"></div><div class="s-center">Terima kasih</div>`;
+  document.body.classList.add("printing-struk");
+  window.print();
+  setTimeout(() => document.body.classList.remove("printing-struk"), 500);
 }
 
 // ---------- admin menu ----------
@@ -508,6 +543,17 @@ function renderQrGrid() {
 }
 $("print-base").addEventListener("input", renderQrGrid);
 $("btn-print").onclick = () => window.print();
+(function initPrinter() {
+  const set = printerSetting();
+  if ($("printer-lebar")) $("printer-lebar").value = set.lebar === "80" ? "80" : "58";
+  if ($("printer-auto")) $("printer-auto").checked = !!set.auto;
+})();
+if ($("btn-save-printer")) $("btn-save-printer").onclick = () => {
+  localStorage.setItem("qrmenu-printer", JSON.stringify({
+    lebar: $("printer-lebar").value, auto: $("printer-auto").checked,
+  }));
+  alert("Pengaturan printer tersimpan di perangkat kasir ini.");
+};
 
 // ---------- mulai ----------
 const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
