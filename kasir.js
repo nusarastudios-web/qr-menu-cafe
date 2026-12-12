@@ -506,7 +506,7 @@ $("btn-print").onclick = () => window.print();
 
 // ---------- mulai ----------
 const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
-$("login-cafe").value = params.get("cafe") || saved?.cafe || "nusara-coffee";
+$("login-cafe").value = params.get("cafe") || saved?.cafe || "jcc-cafe";
 if (saved?.token && (params.get("cafe") || saved.cafe)) {
   login(params.get("cafe") || saved.cafe, saved.token).catch(() => {
     $("view-login").hidden = false;

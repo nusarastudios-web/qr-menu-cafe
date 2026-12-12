@@ -7,7 +7,7 @@
 //   orders-index:<slug>  -> ringkasan pesanan (terbaru dulu, maks 300)
 //   rl:<slug>:<ip>       -> hitungan anti-spam (TTL 60 detik)
 
-const DEMO_SLUG = "nusara-coffee";
+const DEMO_SLUG = "jcc-cafe";
 const DEMO_TOKEN = "nusara-demo-2026"; // token kasir demo — ganti lewat menu Pengaturan
 const INDEX_CAP = 300;
 const RATE_LIMIT_PER_MINUTE = 6;
@@ -23,7 +23,7 @@ const QRIS_PLACEHOLDER =
       `<text x="320" y="300" font-family="Arial, sans-serif" font-size="92" font-weight="bold" fill="#111827" text-anchor="middle">CONTOH</text>` +
       `<text x="320" y="380" font-family="Arial, sans-serif" font-size="34" fill="#374151" text-anchor="middle">Foto QRIS cafe</text>` +
       `<text x="320" y="430" font-family="Arial, sans-serif" font-size="34" fill="#374151" text-anchor="middle">dipasang di sini</text>` +
-      `<text x="320" y="560" font-family="Arial, sans-serif" font-size="30" fill="#6b7280" text-anchor="middle">NUSARA COFFEE</text>` +
+      `<text x="320" y="560" font-family="Arial, sans-serif" font-size="30" fill="#6b7280" text-anchor="middle">JCC CAFE</text>` +
       `<text x="320" y="640" font-family="Arial, sans-serif" font-size="24" fill="#9ca3af" text-anchor="middle">Ganti lewat layar kasir: Pengaturan</text>` +
       `</svg>`
   );
@@ -108,7 +108,7 @@ async function ensureSeed(env) {
   if (!existing) {
     await kvPut(env, `cafe:${DEMO_SLUG}`, {
       slug: DEMO_SLUG,
-      name: "NUSARA COFFEE",
+      name: "JCC CAFE",
       tables: 10,
       qrisImage: QRIS_PLACEHOLDER,
       tokenHash: await sha256Hex(DEMO_TOKEN),

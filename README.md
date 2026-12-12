@@ -44,11 +44,11 @@ cd qr-menu-cafe
 npm test        # 62 pemeriksaan: alur pesan meja 5, omset bertambah sesudah
                 # lunas, pisah QRIS/tunai, rata-rata, menu habis ditolak,
                 # token salah ditolak, multi-cafe, anti-spam, verifikasi QR
-npm run dev     # http://localhost:8788/?cafe=nusara-coffee&meja=5
+npm run dev     # http://localhost:8788/?cafe=jcc-cafe&meja=5
                 # kasir: http://localhost:8788/kasir.html
 ```
 
-Demo cafe **NUSARA COFFEE** ter-seed otomatis saat pertama kali diakses
+Demo cafe **JCC CAFE** ter-seed otomatis saat pertama kali diakses
 (19 menu contoh, 10 meja, 1 menu contoh bertanda habis).
 **Token kasir demo: `nusara-demo-2026`** — ganti lewat layar kasir >
 Pengaturan > Ganti Token sebelum dipakai cafe sungguhan.
@@ -75,10 +75,10 @@ Foto QRIS demo adalah placeholder bertuliskan "CONTOH" (bukan QRIS asli).
    tipe Secret) untuk membuat cafe baru lewat API. Nilai bebas, simpan aman,
    jangan tulis di repo/chat.
 8. **Verifikasi live**:
-   - Buka `https://qr-menu-cafe.pages.dev/?cafe=nusara-coffee&meja=5` —
-     menu NUSARA COFFEE tampil, badge "Meja 5".
+   - Buka `https://qr-menu-cafe.pages.dev/?cafe=jcc-cafe&meja=5` —
+     menu JCC CAFE tampil, badge "Meja 5".
    - Buka `https://qr-menu-cafe.pages.dev/kasir.html`, masuk alamat cafe
-     `nusara-coffee`, token demo. Panel omset hari ini tampil.
+     `jcc-cafe`, token demo. Panel omset hari ini tampil.
    - Pesan 1 menu dari halaman tamu → muncul di kasir (bunyi) → Konfirmasi
      Lunas → angka omset bertambah sesuai nominal → Mulai Dimasak → status
      di halaman tamu ikut berubah.
