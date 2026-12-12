@@ -455,6 +455,22 @@ async function handle(request, env) {
       return json({ ok: true, ownerPasswordSet: true });
     }
 
+    // --- owner: reset semua pesanan + omset (data uji coba) ---
+    if (path === "/api/kasir/reset-orders" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
+      if (String(body.confirm || "") !== "RESET") return err("Ketik RESET untuk memastikan.", 400);
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      for (const e of index) await env.QR_KV.delete(`order:${slug}:${e.id}`);
+      await kvPut(env, `orders-index:${slug}`, []);
+      return json({ ok: true, dihapus: index.length });
+    }
+
     // --- kasir: rekap hari ini ---
     if (path === "/api/kasir/rekap" && request.method === "GET") {
       const slug = url.searchParams.get("cafe") || "";

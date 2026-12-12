@@ -744,6 +744,21 @@ if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
     await refresh();
   } catch (e) { $("clear-msg").textContent = e.message; }
 };
+if ($("btn-reset-orders")) $("btn-reset-orders").onclick = async () => {
+  if (!(await bukaOwner())) return;
+  if (!confirm("Reset SEMUA pesanan dan omset? Pesanan hari ini juga ikut terhapus dan tidak bisa dikembalikan.")) return;
+  const ketik = prompt("Ketik RESET untuk memastikan:");
+  if (ketik === null) return;
+  try {
+    const data = await api("/api/kasir/reset-orders", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, confirm: ketik.trim() }),
+    });
+    alert(`Reset selesai: ${data.dihapus} pesanan dihapus, omset kembali Rp0.`);
+    seenOrderIds.clear(); firstPoll = true;
+    refresh();
+  } catch (e) { alert(e.message); }
+};
 if ($("btn-lock-owner")) $("btn-lock-owner").onclick = () => {
   sessionStorage.removeItem("qrmenu-owner");
   if ($("omset-total")) $("omset-total").textContent = "•••";
