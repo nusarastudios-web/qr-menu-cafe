@@ -180,14 +180,14 @@ async function buildLaporan(env, slug) {
   const omzet = lunasIdx.reduce((s, e) => s + e.total, 0);
   const omzetQris = lunasIdx.filter((e) => e.payMethod === "qris").reduce((s, e) => s + e.total, 0);
   const omzetTunai = omzet - omzetQris;
-  let modal = 0, adaModal = false;
+  let modal = 0, adaModal = false, adaTanpaModal = false;
   const perMenu = new Map();
   for (const e of lunasIdx) {
     const o = e;
     if (!o) continue;
     for (const line of o.items) {
       modal += (line.hpp || 0) * line.qty;
-      if (line.hpp > 0) adaModal = true;
+      if (line.hpp > 0) adaModal = true; else adaTanpaModal = true;
       const cur = perMenu.get(line.name) || { qty: 0, nilai: 0 };
       cur.qty += line.qty; cur.nilai += line.price * line.qty;
       perMenu.set(line.name, cur);
@@ -210,6 +210,7 @@ async function buildLaporan(env, slug) {
     "",
     adaModal ? `Modal bahan (HPP): ${rupiahFmt(modal)}` : "Modal bahan (HPP): belum diisi di menu",
     adaModal ? `${laba >= 0 ? "Laba kotor" : "Rugi kotor"}      : ${rupiahFmt(Math.abs(laba))}` : "Laba/rugi: isi modal per menu di dashboard kasir agar terhitung",
+    ...(adaModal && adaTanpaModal ? ["Catatan: sebagian menu belum diisi HPP, laba di atas belum dikurangi modal menu tersebut."] : []),
     "",
     "Menu terlaris:",
     ...(terlaris.length ? terlaris.map(([n, d], i) => `${i + 1}. ${n} — ${d.qty}x (${rupiahFmt(d.nilai)})`) : ["(belum ada penjualan lunas)"]),
