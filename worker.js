@@ -395,6 +395,23 @@ async function handle(request, env) {
       return json({ ok: true, order });
     }
 
+    // --- kasir: bersihkan riwayat lama (sebelum hari ini, selesai/batal saja) ---
+    if (path === "/api/kasir/clear-history" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      if (String(body.confirm || "") !== "HAPUS") return err("Ketik HAPUS untuk memastikan.", 400);
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      const hariIni = todayWIB();
+      const sisa = index.filter(
+        (o) => !(todayWIB(o.createdAt) !== hariIni && (o.status === "selesai" || o.status === "batal"))
+      );
+      await kvPut(env, `orders-index:${slug}`, sisa);
+      return json({ ok: true, dihapus: index.length - sisa.length, tersisa: sisa.length });
+    }
+
     // --- kasir: rekap hari ini ---
     if (path === "/api/kasir/rekap" && request.method === "GET") {
       const slug = url.searchParams.get("cafe") || "";

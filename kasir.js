@@ -710,6 +710,18 @@ $("btn-print").onclick = () => window.print();
   if ($("printer-lebar")) $("printer-lebar").value = set.lebar === "80" ? "80" : "58";
   if ($("printer-auto")) $("printer-auto").checked = !!set.auto;
 })();
+if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
+  const ketik = prompt("Yakin membersihkan riwayat pesanan lama (sebelum hari ini)?\nPesanan hari ini dan omset tidak terhapus.\n\nKetik HAPUS untuk melanjutkan:");
+  if (ketik !== "HAPUS") { $("clear-msg").textContent = "Dibatalkan — tidak ada yang dihapus."; return; }
+  try {
+    const data = await api("/api/kasir/clear-history", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, confirm: "HAPUS" }),
+    });
+    $("clear-msg").textContent = `Selesai: ${data.dihapus} riwayat lama dihapus, ${data.tersisa} pesanan tersisa.`;
+    await refresh();
+  } catch (e) { $("clear-msg").textContent = e.message; }
+};
 if ($("btn-bt-printer")) $("btn-bt-printer").onclick = hubungkanPrinterBluetooth;
 updateBtStatus();
 if ($("btn-save-printer")) $("btn-save-printer").onclick = () => {
