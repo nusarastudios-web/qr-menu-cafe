@@ -186,7 +186,7 @@ h2.cat { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-size: 2
 footer.foot { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 16px 8px; }
 
 /* --- kasir --- */
-.tabs { display: flex; gap: 8px; overflow-x: auto; padding: 14px 2px 6px; scrollbar-width: none; }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 2px 6px; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   flex: 0 0 auto; border: 1px solid var(--line); background: var(--card);
@@ -282,3 +282,5 @@ h2.section { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-siz
   .s-var { padding-left: 14px; font-size: 11px; }
   .s-total { font-weight: bold; font-size: 14px; }
 }
+
+#btn-logout { color: #b91c1c; border-color: #fecaca; margin-left: auto; }

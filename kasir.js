@@ -78,7 +78,9 @@ $("btn-login").onclick = async () => {
   }
 };
 $("btn-logout").onclick = () => {
+  if (!confirm("Keluar dari dashboard kasir? Untuk masuk lagi perlu token kasir.")) return;
   localStorage.removeItem("qrmenu-kasir");
+  sessionStorage.removeItem("qrmenu-owner");
   clearInterval(pollTimer);
   location.reload();
 };
@@ -741,6 +743,13 @@ if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
     $("clear-msg").textContent = `Selesai: ${data.dihapus} riwayat lama dihapus, ${data.tersisa} pesanan tersisa.`;
     await refresh();
   } catch (e) { $("clear-msg").textContent = e.message; }
+};
+if ($("btn-lock-owner")) $("btn-lock-owner").onclick = () => {
+  sessionStorage.removeItem("qrmenu-owner");
+  if ($("omset-total")) $("omset-total").textContent = "•••";
+  if ($("omset-sub")) $("omset-sub").textContent = "Terkunci — khusus owner, masukkan password owner untuk melihat omset.";
+  document.querySelector('.tab[data-tab="pesanan"]').click();
+  alert("Menu owner terkunci lagi. Omset hanya bisa dibuka dengan password owner.");
 };
 if ($("btn-owner-password")) $("btn-owner-password").onclick = async () => {
   const cur = $("owner-password-current").value;
