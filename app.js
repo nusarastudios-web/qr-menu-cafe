@@ -388,7 +388,7 @@ function showStatus(order) {
       } catch {
         /* abaikan gangguan sesaat, coba lagi pada polling berikut */
       }
-    }, 5000);
+    }, 10000);
   }
 }
 $("btn-pesan-lagi").onclick = () => {

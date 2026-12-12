@@ -116,6 +116,7 @@ async function ensureSeed(env) {
     });
     await kvPut(env, `menu:${DEMO_SLUG}`, { items: SEED_MENU });
     await kvPut(env, `orders-index:${DEMO_SLUG}`, []);
+    await kvPut(env, "cafes-index", [DEMO_SLUG]);
   }
 }
 
@@ -135,21 +136,110 @@ async function requireAdmin(env, request, slug) {
 function publicCafe(cafe) {
   return { slug: cafe.slug, name: cafe.name, tables: cafe.tables, qrisImage: cafe.qrisImage };
 }
+function adminCafe(cafe) {
+  return { ...publicCafe(cafe), ownerEmail: cafe.ownerEmail || "", reportDaily: cafe.reportDaily === true };
+}
 function orderSummary(o) {
   return {
-    id: o.id, table: o.table, total: o.total, payMethod: o.payMethod,
+    id: o.id, cafe: o.cafe, table: o.table, items: o.items, total: o.total, payMethod: o.payMethod,
     status: o.status, paid: o.paid, guestName: o.guestName || "",
     itemCount: o.items.reduce((s, i) => s + i.qty, 0),
     createdAt: o.createdAt, updatedAt: o.updatedAt,
   };
 }
+async function getOrder(env, slug, id) {
+  const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+  return index.find((e) => e.id === id) || null;
+}
 async function saveOrder(env, slug, order) {
-  await kvPut(env, `order:${slug}:${order.id}`, order);
   const index = (await kvGet(env, `orders-index:${slug}`)) || [];
   const at = index.findIndex((e) => e.id === order.id);
   if (at >= 0) index[at] = orderSummary(order);
   else index.unshift(orderSummary(order));
   await kvPut(env, `orders-index:${slug}`, index.slice(0, INDEX_CAP));
+}
+
+
+// ---------- laporan harian untuk pemilik ----------
+function rupiahFmt(n) { return "Rp" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+async function buildLaporan(env, slug) {
+  const cafe = await getCafe(env, slug);
+  const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+  const today = todayWIB();
+  const todays = index.filter((e) => todayWIB(e.createdAt) === today);
+  const aktif = todays.filter((e) => e.status !== "batal");
+  const lunasIdx = aktif.filter((e) => e.paid);
+  const omzet = lunasIdx.reduce((s, e) => s + e.total, 0);
+  const omzetQris = lunasIdx.filter((e) => e.payMethod === "qris").reduce((s, e) => s + e.total, 0);
+  const omzetTunai = omzet - omzetQris;
+  let modal = 0, adaModal = false;
+  const perMenu = new Map();
+  for (const e of lunasIdx) {
+    const o = e;
+    if (!o) continue;
+    for (const line of o.items) {
+      modal += (line.hpp || 0) * line.qty;
+      if (line.hpp > 0) adaModal = true;
+      const cur = perMenu.get(line.name) || { qty: 0, nilai: 0 };
+      cur.qty += line.qty; cur.nilai += line.price * line.qty;
+      perMenu.set(line.name, cur);
+    }
+  }
+  const terlaris = [...perMenu.entries()].sort((a, b) => b[1].qty - a[1].qty).slice(0, 5);
+  const laba = omzet - modal;
+  const tgl = new Date(today + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
+  const lines = [
+    `LAPORAN HARIAN ${cafe ? cafe.name : slug}`,
+    tgl,
+    "",
+    `Omset penjualan : ${rupiahFmt(omzet)}`,
+    `  lewat QRIS    : ${rupiahFmt(omzetQris)}`,
+    `  tunai di kasir: ${rupiahFmt(omzetTunai)}`,
+    `Pesanan lunas   : ${lunasIdx.length} dari ${aktif.length} pesanan`,
+    `Rata-rata/pesanan: ${rupiahFmt(lunasIdx.length ? omzet / lunasIdx.length : 0)}`,
+    `Belum lunas     : ${aktif.filter((e) => !e.paid).length} pesanan`,
+    `Pesanan batal   : ${todays.length - aktif.length}`,
+    "",
+    adaModal ? `Modal bahan (HPP): ${rupiahFmt(modal)}` : "Modal bahan (HPP): belum diisi di menu",
+    adaModal ? `${laba >= 0 ? "Laba kotor" : "Rugi kotor"}      : ${rupiahFmt(Math.abs(laba))}` : "Laba/rugi: isi modal per menu di dashboard kasir agar terhitung",
+    "",
+    "Menu terlaris:",
+    ...(terlaris.length ? terlaris.map(([n, d], i) => `${i + 1}. ${n} — ${d.qty}x (${rupiahFmt(d.nilai)})`) : ["(belum ada penjualan lunas)"]),
+    "",
+    "Dikirim otomatis dari dashboard kasir QR Menu Cafe.",
+  ];
+  return {
+    tanggal: today, omzet, omzetQris, omzetTunai,
+    jumlahPesanan: aktif.length, jumlahLunas: lunasIdx.length,
+    belumLunas: aktif.filter((e) => !e.paid).length,
+    batal: todays.length - aktif.length,
+    modal: adaModal ? modal : null, labaKotor: adaModal ? laba : null,
+    terlaris: terlaris.map(([name, d]) => ({ name, qty: d.qty, nilai: d.nilai })),
+    text: lines.join("\n"),
+    subject: `Laporan Harian ${cafe ? cafe.name : slug} — ${tgl} — Omset ${rupiahFmt(omzet)}`,
+  };
+}
+async function kirimEmailLaporan(env, cafe, laporan) {
+  const to = cafe.ownerEmail;
+  if (!to) return { ok: false, alasan: "Email pemilik belum diisi di Pengaturan." };
+  const from = env.REPORT_FROM || "laporan@nusarastudio.id";
+  if (env.BREVO_API_KEY) {
+    const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": env.BREVO_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ sender: { email: from, name: cafe.name }, to: [{ email: to }], subject: laporan.subject, textContent: laporan.text }),
+    });
+    return r.ok ? { ok: true } : { ok: false, alasan: `Layanan email menolak (${r.status}).` };
+  }
+  if (env.RESEND_API_KEY) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: `${cafe.name} <${from}>`, to: [to], subject: laporan.subject, text: laporan.text }),
+    });
+    return r.ok ? { ok: true } : { ok: false, alasan: `Layanan email menolak (${r.status}).` };
+  }
+  return { ok: false, perluLayananEmail: true, alasan: "Layanan pengirim email belum dipasang di server." };
 }
 
 // ---------- handler ----------
@@ -222,7 +312,7 @@ async function handle(request, env) {
           unit += opt.delta || 0;
         }
         const note = String(line.note || "").slice(0, 200).trim();
-        items.push({ id: item.id, name: item.name, price: unit, qty, variants: chosen, note });
+        items.push({ id: item.id, name: item.name, price: unit, hpp: item.hpp || 0, qty, variants: chosen, note });
         total += unit * qty;
       }
 
@@ -243,7 +333,7 @@ async function handle(request, env) {
       const slug = url.searchParams.get("cafe") || "";
       const id = url.searchParams.get("id") || "";
       if (!SLUG_RE.test(slug) || !id) return err("Pesanan tidak ditemukan.", 404);
-      const order = await kvGet(env, `order:${slug}:${id}`);
+      const order = await getOrder(env, slug, id);
       if (!order) return err("Pesanan tidak ditemukan.", 404);
       return json({ ok: true, order });
     }
@@ -266,7 +356,7 @@ async function handle(request, env) {
       const slug = url.searchParams.get("cafe") || "";
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
-      const order = await kvGet(env, `order:${slug}:${url.searchParams.get("id") || ""}`);
+      const order = await getOrder(env, slug, url.searchParams.get("id") || "");
       if (!order) return err("Pesanan tidak ditemukan.", 404);
       return json({ ok: true, order });
     }
@@ -278,7 +368,7 @@ async function handle(request, env) {
       const slug = String(body.cafe || "");
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
-      const order = await kvGet(env, `order:${slug}:${body.id || ""}`);
+      const order = await getOrder(env, slug, body.id || "");
       if (!order) return err("Pesanan tidak ditemukan.", 404);
       const action = String(body.action || "");
       if (action === "lunas") {
@@ -328,13 +418,33 @@ async function handle(request, env) {
       });
     }
 
+
+    // --- kasir: laporan harian pemilik ---
+    if (path === "/api/kasir/laporan-harian" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const laporan = await buildLaporan(env, slug);
+      return json({ ok: true, laporan, ownerEmail: auth.cafe.ownerEmail || "", reportDaily: auth.cafe.reportDaily === true });
+    }
+    if (path === "/api/kasir/kirim-laporan" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const laporan = await buildLaporan(env, slug);
+      const hasil = await kirimEmailLaporan(env, auth.cafe, laporan);
+      return json({ ok: hasil.ok, ...hasil, laporan, ownerEmail: auth.cafe.ownerEmail || "" });
+    }
+
     // --- admin: ambil pengaturan + menu ---
     if (path === "/api/admin/cafe" && request.method === "GET") {
       const slug = url.searchParams.get("cafe") || "";
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
       const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
-      return json({ ok: true, cafe: publicCafe(auth.cafe), items: menu.items });
+      return json({ ok: true, cafe: adminCafe(auth.cafe), items: menu.items });
     }
 
     // --- admin: simpan menu (ganti seluruh daftar) ---
@@ -365,8 +475,9 @@ async function handle(request, env) {
             delta: Math.round(Number(o.delta) || 0),
           })).filter((o) => o.label),
         })).filter((g) => g.name && g.options.length > 0);
+        const hpp = Math.max(0, Math.round(Number(raw.hpp) || 0));
         items.push({
-          id, name, category, price,
+          id, name, category, price, hpp,
           desc: String(raw.desc || "").trim().slice(0, 200),
           variants, available: raw.available !== false,
         });
@@ -412,8 +523,14 @@ async function handle(request, env) {
         }
         cafe.qrisImage = img;
       }
+      if (body.ownerEmail !== undefined) {
+        const email = String(body.ownerEmail).trim().slice(0, 120);
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err("Alamat email pemilik tidak benar.");
+        cafe.ownerEmail = email;
+      }
+      if (body.reportDaily !== undefined) cafe.reportDaily = body.reportDaily === true;
       await kvPut(env, `cafe:${slug}`, cafe);
-      return json({ ok: true, cafe: publicCafe(cafe) });
+      return json({ ok: true, cafe: adminCafe(cafe) });
     }
 
     // --- admin: ganti token kasir ---
@@ -469,5 +586,16 @@ async function handle(request, env) {
 export default {
   async fetch(request, env) {
     return handle(request, env);
+  },
+  // Laporan harian otomatis tiap 21:00 WIB (cron 0 14 * * * UTC)
+  async scheduled(event, env) {
+    await ensureSeed(env);
+    const slugs = (await kvGet(env, "cafes-index")) || [DEMO_SLUG];
+    for (const slug of slugs) {
+      const cafe = await getCafe(env, slug);
+      if (!cafe || !cafe.reportDaily || !cafe.ownerEmail) continue;
+      const laporan = await buildLaporan(env, slug);
+      await kirimEmailLaporan(env, cafe, laporan);
+    }
   },
 };

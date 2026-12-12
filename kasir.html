@@ -111,6 +111,26 @@
         <p class="hint" id="qris-msg"></p>
       </div>
 
+
+      <div class="card">
+        <h3>Laporan Harian ke Email Pemilik</h3>
+        <p class="hint">Laporan berisi omset penjualan, rincian QRIS/tunai, menu terlaris,
+        dan laba/rugi kotor (dari modal per menu). Isi email pemilik usaha, lalu laporan
+        bisa dikirim otomatis setiap malam pukul 21.00 atau dikirim sekarang juga.</p>
+        <div class="field">
+          <label for="set-owner-email">Email pemilik usaha</label>
+          <input type="email" id="set-owner-email" placeholder="pemilik@email.com" autocomplete="off">
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="set-report-daily"> Kirim otomatis setiap malam pukul 21.00</label>
+        </div>
+        <button class="btn" id="btn-save-report">Simpan</button>
+        <button class="btn secondary" id="btn-view-report">Lihat Laporan Hari Ini</button>
+        <button class="btn secondary" id="btn-send-report">Kirim Sekarang</button>
+        <p class="hint" id="report-msg"></p>
+        <pre id="report-preview" hidden style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;font-family:inherit;font-size:14px"></pre>
+      </div>
+
       <div class="card">
         <h3>Ganti Token Kasir</h3>
         <div class="field">

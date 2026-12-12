@@ -64,7 +64,7 @@ async function login(slug, tok) {
   firstPoll = true;
   await refresh();
   clearInterval(pollTimer);
-  pollTimer = setInterval(refresh, 5000);
+  pollTimer = setInterval(refresh, 10000);
 }
 $("btn-login").onclick = async () => {
   $("login-error").textContent = "";
@@ -327,6 +327,7 @@ function renderAdminMenu() {
         <div class="field"><label>Nama menu</label><input type="text" data-f="name"></div>
         <div class="field"><label>Kategori</label><input type="text" data-f="category"></div>
         <div class="field"><label>Harga (Rp)</label><input type="number" data-f="price" min="0" step="500"></div>
+        <div class="field"><label>Modal / HPP (Rp, untuk hitung laba)</label><input type="number" data-f="hpp" min="0" step="500"></div>
         <div class="field"><label>Deskripsi singkat</label><input type="text" data-f="desc"></div>
       </div>
       <div class="field">
@@ -338,12 +339,14 @@ function renderAdminMenu() {
     form.querySelector('[data-f="name"]').value = item.name;
     form.querySelector('[data-f="category"]').value = item.category;
     form.querySelector('[data-f="price"]').value = item.price;
+    form.querySelector('[data-f="hpp"]').value = item.hpp || 0;
     form.querySelector('[data-f="desc"]').value = item.desc || "";
     form.querySelector('[data-f="variants"]').value = variantsToText(item.variants);
     const sync = () => {
       item.name = form.querySelector('[data-f="name"]').value;
       item.category = form.querySelector('[data-f="category"]').value;
       item.price = Number(form.querySelector('[data-f="price"]').value) || 0;
+      item.hpp = Number(form.querySelector('[data-f="hpp"]').value) || 0;
       item.desc = form.querySelector('[data-f="desc"]').value;
       item.variants = textToVariants(form.querySelector('[data-f="variants"]').value);
     };
@@ -362,7 +365,7 @@ function renderAdminMenu() {
 }
 $("btn-add-item").onclick = () => {
   menuItems.push({
-    id: "", name: "Menu Baru", category: "Menu", price: 10000, desc: "",
+    id: "", name: "Menu Baru", category: "Menu", price: 10000, hpp: 0, desc: "",
     variants: [], available: true,
   });
   renderAdminMenu();
@@ -388,6 +391,8 @@ $("btn-save-menu").onclick = async () => {
 function fillSettings() {
   $("set-name").value = cafeInfo.name;
   $("set-tables").value = cafeInfo.tables;
+  $("set-owner-email").value = cafeInfo.ownerEmail || "";
+  $("set-report-daily").checked = cafeInfo.reportDaily === true;
   const preview = $("qris-preview");
   if (cafeInfo.qrisImage) {
     preview.src = cafeInfo.qrisImage;
@@ -513,3 +518,55 @@ if (saved?.token && (params.get("cafe") || saved.cafe)) {
     $("view-app").hidden = true;
   });
 }
+
+// ---------- laporan harian pemilik ----------
+$("btn-save-report").onclick = async () => {
+  const msg = $("report-msg");
+  try {
+    const data = await api("/api/admin/cafe", {
+      method: "POST",
+      body: JSON.stringify({
+        cafe: cafeSlug,
+        ownerEmail: $("set-owner-email").value,
+        reportDaily: $("set-report-daily").checked,
+      }),
+    });
+    cafeInfo = data.cafe;
+    msg.textContent = "Pengaturan laporan tersimpan.";
+  } catch (e) { msg.textContent = e.message; }
+};
+$("btn-view-report").onclick = async () => {
+  const msg = $("report-msg");
+  try {
+    const data = await api(`/api/kasir/laporan-harian?cafe=${encodeURIComponent(cafeSlug)}`);
+    const pre = $("report-preview");
+    pre.textContent = data.laporan.text;
+    pre.hidden = false;
+    msg.textContent = "";
+  } catch (e) { msg.textContent = e.message; }
+};
+$("btn-send-report").onclick = async () => {
+  const msg = $("report-msg");
+  msg.textContent = "Mengirim…";
+  try {
+    const data = await api("/api/kasir/kirim-laporan", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug }),
+    });
+    const pre = $("report-preview");
+    pre.textContent = data.laporan.text;
+    pre.hidden = false;
+    if (data.ok) {
+      msg.textContent = `Laporan terkirim ke ${data.ownerEmail}.`;
+    } else if (data.perluLayananEmail && data.ownerEmail) {
+      const mailto = `mailto:${data.ownerEmail}?subject=${encodeURIComponent(data.laporan.subject)}&body=${encodeURIComponent(data.laporan.text)}`;
+      msg.innerHTML = "";
+      const a = document.createElement("a");
+      a.href = mailto;
+      a.textContent = `Pengiriman otomatis belum aktif — ketuk di sini untuk kirim lewat aplikasi email ke ${data.ownerEmail}`;
+      msg.appendChild(a);
+    } else {
+      msg.textContent = data.alasan || "Gagal mengirim laporan.";
+    }
+  } catch (e) { msg.textContent = e.message; }
+};
