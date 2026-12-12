@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Logo JCC CAFE">
   <circle cx="120" cy="120" r="118" fill="#14532d"/>
   <circle cx="120" cy="120" r="108" fill="none" stroke="#e8c476" stroke-width="2"/>
-  <text x="123" y="86" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="700" font-size="54" letter-spacing="6" fill="#faf6f0">JCC</text>
+  <text x="123" y="86" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="700" font-size="54" letter-spacing="6" fill="#e8c476">JCC</text>
   <text x="126" y="122" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="700" font-size="29" letter-spacing="12" fill="#e8c476">CAFE</text>
   <g transform="translate(120 172) scale(0.62) translate(-120 -96)" fill="none" stroke="#e8c476" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M100 52 c-6 8 6 11 0 19"/>
