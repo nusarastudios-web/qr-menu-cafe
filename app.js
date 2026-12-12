@@ -53,6 +53,7 @@ async function loadMenu() {
     renderMenu();
     $("loading").hidden = true;
     $("view-menu").hidden = false;
+    pulihkanStatus();
   } catch (e) {
     showError(e.message);
   }
@@ -305,6 +306,9 @@ $("btn-send-order").onclick = async () => {
     cart = [];
     renderCartBar();
     $("sheet-cart").classList.remove("open");
+    // ingat pesanan terakhir di HP pengunjung, supaya status tetap tampil
+    // walau halaman dimuat ulang / barcode di-scan lagi
+    try { localStorage.setItem(orderKey(), data.order.id); } catch {}
     showStatus(data.order);
   } catch (e) {
     $("send-error").textContent = e.message;
@@ -312,6 +316,17 @@ $("btn-send-order").onclick = async () => {
   }
 };
 
+function orderKey() { return `qrmenu-order-${cafeSlug}-${meja}`; }
+async function pulihkanStatus() {
+  let id = "";
+  try { id = localStorage.getItem(orderKey()) || ""; } catch {}
+  if (!id) return;
+  try {
+    const data = await api(`/api/order-status?cafe=${encodeURIComponent(cafeSlug)}&id=${encodeURIComponent(id)}`);
+    if (["menunggu", "dimasak", "siap"].includes(data.order.status)) showStatus(data.order);
+    else { try { localStorage.removeItem(orderKey()); } catch {} }
+  } catch { /* pesanan lama tidak ditemukan, tampilkan menu seperti biasa */ }
+}
 const STEPS = [
   { key: "menunggu", title: "Menunggu konfirmasi kasir", desc: "Kasir memeriksa pembayaran Anda." },
   { key: "dimasak", title: "Sedang dimasak", desc: "Dapur sedang menyiapkan pesanan Anda." },
@@ -393,6 +408,7 @@ function showStatus(order) {
 }
 $("btn-pesan-lagi").onclick = () => {
   clearInterval(statusTimer);
+  try { localStorage.removeItem(orderKey()); } catch {}
   $("view-status").hidden = true;
   $("view-menu").hidden = false;
   $("chips").hidden = false;
