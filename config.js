@@ -1,6 +1,7 @@
-// Alamat layanan pesanan (Worker). Diisi saat deploy, contoh:
-// apiBase: "https://qr-menu-cafe.<nama-akun>.workers.dev"
-// Kosong = alamat yang sama dengan halaman ini (untuk uji lokal).
+// Alamat layanan pesanan. Kosong = alamat yang sama dengan halaman ini;
+// panggilan /api/* diteruskan ke Worker oleh functions/api/[[path]].js.
+// Jangan isi alamat workers.dev di sini: sebagian jaringan HP gagal
+// menjangkaunya dan menu tampil "Failed to fetch" (13 Des 2026).
 window.QR_MENU_CONFIG = {
-  apiBase: "https://qr-menu-cafe.nusarastudios.workers.dev",
+  apiBase: "",
 };

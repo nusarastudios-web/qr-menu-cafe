@@ -15,10 +15,22 @@ let variantState = null; // {item, selections, qty}
 let statusTimer = null;
 
 async function api(path, options) {
-  const res = await fetch(API + path, options);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.ok === false) throw new Error(data.error || "Terjadi gangguan. Coba lagi.");
-  return data;
+  const method = (options && options.method) || "GET";
+  let lastErr = null;
+  // Coba ulang sekali khusus GET (memuat menu/status) bila jaringan putus sesaat.
+  for (let attempt = 0; attempt < (method === "GET" ? 2 : 1); attempt++) {
+    try {
+      const res = await fetch(API + path, options);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || "Terjadi gangguan. Coba lagi.");
+      return data;
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof TypeError)) throw err;
+      if (attempt === 0 && method === "GET") await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  throw new Error("Koneksi ke layanan pesanan gagal. Periksa sinyal/internet Anda, lalu muat ulang halaman ini.");
 }
 
 function showError(msg) {
