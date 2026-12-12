@@ -8,7 +8,7 @@ compatibility_date = "2026-12-01"
 # lalu ID-nya ditempel di baris id di bawah sebelum deploy Worker.
 [[kv_namespaces]]
 binding = "QR_KV"
-id = "ISI_ID_KV_DARI_DASHBOARD"
+id = "aac6080f9d5441b99dd8648128e1c9c8"
 
 # Secret opsional (pasang lewat dashboard Worker > Settings > Variables,
 # atau: npx wrangler secret put MASTER_TOKEN):
