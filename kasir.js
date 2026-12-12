@@ -20,7 +20,9 @@ let audioCtx = null;
 async function api(path, options = {}) {
   const res = await fetch(API + path, {
     ...options,
-    headers: { "content-type": "application/json", "x-admin-token": token, ...(options.headers || {}) },
+    headers: { "content-type": "application/json", "x-admin-token": token,
+      ...(sessionStorage.getItem("qrmenu-owner") ? { "x-owner-password": sessionStorage.getItem("qrmenu-owner") } : {}),
+      ...(options.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) throw new Error(data.error || "Terjadi gangguan. Coba lagi.");
@@ -82,27 +84,43 @@ $("btn-logout").onclick = () => {
 };
 
 // ---------- tab ----------
+async function bukaOwner() {
+  if (sessionStorage.getItem("qrmenu-owner")) return true;
+  if (cafeInfo && cafeInfo.ownerPasswordSet === false) return true;
+  const pw = prompt("Menu khusus owner. Masukkan password owner:");
+  if (pw === null) return false;
+  try {
+    await api("/api/kasir/verify-owner", { method: "POST", body: JSON.stringify({ cafe: cafeSlug, password: pw }) });
+    sessionStorage.setItem("qrmenu-owner", pw);
+    return true;
+  } catch (e) { alert(e.message); return false; }
+}
 document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
-  tab.onclick = () => {
+  tab.onclick = async () => {
+    if (tab.dataset.tab === "omset" && !(await bukaOwner())) return;
     document.querySelectorAll(".tab[data-tab]").forEach((t) => t.classList.remove("active"));
     tab.classList.add("active");
-    for (const name of ["pesanan", "menu", "pengaturan", "cetak"]) {
+    for (const name of ["pesanan", "omset", "menu", "pengaturan", "cetak"]) {
       $("tab-" + name).hidden = name !== tab.dataset.tab;
     }
     if (tab.dataset.tab === "cetak") renderQrGrid();
+    if (tab.dataset.tab === "omset") refresh();
   };
 });
 
 // ---------- polling pesanan + omset realtime ----------
 async function refresh() {
   try {
-    const [ordersData, rekap] = await Promise.all([
-      api(`/api/kasir/orders?cafe=${encodeURIComponent(cafeSlug)}`),
-      api(`/api/kasir/rekap?cafe=${encodeURIComponent(cafeSlug)}`),
-    ]);
+    const ordersData = await api(`/api/kasir/orders?cafe=${encodeURIComponent(cafeSlug)}`);
     cafeInfo = ordersData.cafe;
     orderSummaries = ordersData.orders;
-    renderOmset(rekap);
+    try {
+      const rekap = await api(`/api/kasir/rekap?cafe=${encodeURIComponent(cafeSlug)}`);
+      renderOmset(rekap);
+    } catch {
+      if ($("omset-sub")) $("omset-sub").textContent = "Terkunci — khusus owner, masukkan password owner untuk melihat omset.";
+      if ($("omset-total")) $("omset-total").textContent = "•••";
+    }
     const newOnes = orderSummaries.filter(
       (o) => o.status === "menunggu" && !seenOrderIds.has(o.id)
     );
@@ -712,6 +730,7 @@ $("btn-print").onclick = () => window.print();
   if ($("printer-auto")) $("printer-auto").checked = !!set.auto;
 })();
 if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
+  if (!(await bukaOwner())) return;
   const ketik = prompt("Yakin membersihkan riwayat pesanan lama (sebelum hari ini)?\nPesanan hari ini dan omset tidak terhapus.\n\nKetik HAPUS untuk melanjutkan:");
   if (ketik !== "HAPUS") { $("clear-msg").textContent = "Dibatalkan — tidak ada yang dihapus."; return; }
   try {
@@ -722,6 +741,22 @@ if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
     $("clear-msg").textContent = `Selesai: ${data.dihapus} riwayat lama dihapus, ${data.tersisa} pesanan tersisa.`;
     await refresh();
   } catch (e) { $("clear-msg").textContent = e.message; }
+};
+if ($("btn-owner-password")) $("btn-owner-password").onclick = async () => {
+  const cur = $("owner-password-current").value;
+  const pw = $("owner-password-new").value;
+  if (pw.length < 4) { $("owner-password-msg").textContent = "Password owner baru minimal 4 karakter."; return; }
+  try {
+    const data = await api("/api/admin/owner-password", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, password: pw, currentPassword: cur }),
+    });
+    cafeInfo = data.cafe;
+    sessionStorage.setItem("qrmenu-owner", pw);
+    $("owner-password-current").value = ""; $("owner-password-new").value = "";
+    $("owner-password-msg").textContent = "Password owner tersimpan.";
+    refresh();
+  } catch (e) { $("owner-password-msg").textContent = e.message; }
 };
 if ($("btn-bt-printer")) $("btn-bt-printer").onclick = hubungkanPrinterBluetooth;
 updateBtStatus();
@@ -760,6 +795,7 @@ $("btn-save-report").onclick = async () => {
   } catch (e) { msg.textContent = e.message; }
 };
 $("btn-view-report").onclick = async () => {
+  if (!(await bukaOwner())) return;
   const msg = $("report-msg");
   try {
     const data = await api(`/api/kasir/laporan-harian?cafe=${encodeURIComponent(cafeSlug)}`);
@@ -770,6 +806,7 @@ $("btn-view-report").onclick = async () => {
   } catch (e) { msg.textContent = e.message; }
 };
 $("btn-send-report").onclick = async () => {
+  if (!(await bukaOwner())) return;
   const msg = $("report-msg");
   msg.textContent = "Mengirim…";
   try {

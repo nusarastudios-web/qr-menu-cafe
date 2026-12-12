@@ -137,7 +137,15 @@ function publicCafe(cafe) {
   return { slug: cafe.slug, name: cafe.name, tables: cafe.tables, qrisImage: cafe.qrisImage };
 }
 function adminCafe(cafe) {
-  return { ...publicCafe(cafe), ownerEmail: cafe.ownerEmail || "", reportDaily: cafe.reportDaily === true };
+  return { ...publicCafe(cafe), ownerEmail: cafe.ownerEmail || "", reportDaily: cafe.reportDaily === true, ownerPasswordSet: !!cafe.ownerPasswordHash };
+}
+async function requireOwner(env, request, cafe) {
+  if (!cafe.ownerPasswordHash) return null;
+  const pw = request.headers.get("x-owner-password") || "";
+  if (!pw || (await sha256Hex("owner:" + cafe.slug + ":" + pw)) !== cafe.ownerPasswordHash) {
+    return err("Khusus owner: masukkan password owner.", 403);
+  }
+  return null;
 }
 function orderSummary(o) {
   return {
@@ -402,6 +410,8 @@ async function handle(request, env) {
       const slug = String(body.cafe || "");
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
       if (String(body.confirm || "") !== "HAPUS") return err("Ketik HAPUS untuk memastikan.", 400);
       const index = (await kvGet(env, `orders-index:${slug}`)) || [];
       const hariIni = todayWIB();
@@ -412,11 +422,46 @@ async function handle(request, env) {
       return json({ ok: true, dihapus: index.length - sisa.length, tersisa: sisa.length });
     }
 
+    // --- owner: pasang/ganti password owner ---
+    if (path === "/api/admin/owner-password" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const pw = String(body.password || "");
+      if (pw.length < 4) return err("Password owner minimal 4 karakter.");
+      if (auth.cafe.ownerPasswordHash) {
+        const cur = String(body.currentPassword || "");
+        if ((await sha256Hex("owner:" + slug + ":" + cur)) !== auth.cafe.ownerPasswordHash) {
+          return err("Password owner lama salah.", 403);
+        }
+      }
+      auth.cafe.ownerPasswordHash = await sha256Hex("owner:" + slug + ":" + pw);
+      await kvPut(env, `cafe:${slug}`, auth.cafe);
+      return json({ ok: true, cafe: adminCafe(auth.cafe) });
+    }
+    if (path === "/api/kasir/verify-owner" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      if (!auth.cafe.ownerPasswordHash) return json({ ok: true, ownerPasswordSet: false });
+      const pw = String(body.password || "");
+      if ((await sha256Hex("owner:" + slug + ":" + pw)) !== auth.cafe.ownerPasswordHash) {
+        return err("Password owner salah.", 403);
+      }
+      return json({ ok: true, ownerPasswordSet: true });
+    }
+
     // --- kasir: rekap hari ini ---
     if (path === "/api/kasir/rekap" && request.method === "GET") {
       const slug = url.searchParams.get("cafe") || "";
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
       const index = (await kvGet(env, `orders-index:${slug}`)) || [];
       const today = todayWIB();
       const todays = index.filter((e) => todayWIB(e.createdAt) === today && e.status !== "batal");
@@ -441,6 +486,8 @@ async function handle(request, env) {
       const slug = url.searchParams.get("cafe") || "";
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
       const laporan = await buildLaporan(env, slug);
       return json({ ok: true, laporan, ownerEmail: auth.cafe.ownerEmail || "", reportDaily: auth.cafe.reportDaily === true });
     }
@@ -450,6 +497,8 @@ async function handle(request, env) {
       const slug = String(body.cafe || "");
       const auth = await requireAdmin(env, request, slug);
       if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
       const laporan = await buildLaporan(env, slug);
       const hasil = await kirimEmailLaporan(env, auth.cafe, laporan);
       return json({ ok: hasil.ok, ...hasil, laporan, ownerEmail: auth.cafe.ownerEmail || "" });

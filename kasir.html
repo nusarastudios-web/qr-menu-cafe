@@ -160,6 +160,23 @@
       </div>
 
       <div class="card">
+        <h3>Password Owner</h3>
+        <p class="hint">Menu Omset, laporan harian, dan bersihkan riwayat hanya bisa dibuka dengan password owner — karyawan kasir tidak bisa melihat omset. Password bisa diganti kapan saja di sini.</p>
+        <div class="field">
+          <label for="owner-password-current">Password owner sekarang (kosongkan bila belum pernah dipasang)</label>
+          <input type="password" id="owner-password-current" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="owner-password-new">Password owner baru</label>
+          <input type="password" id="owner-password-new" autocomplete="off">
+        </div>
+        <div class="row-btns">
+          <button class="btn" id="btn-owner-password">Simpan Password Owner</button>
+        </div>
+        <p class="hint" id="owner-password-msg"></p>
+      </div>
+
+      <div class="card">
         <h3>Ganti Token Kasir</h3>
         <div class="field">
           <label for="new-token">Token baru (minimal 8 karakter)</label>
