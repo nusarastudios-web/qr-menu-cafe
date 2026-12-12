@@ -41,8 +41,8 @@ header.top {
   padding: 22px 16px 18px;
   text-align: center;
 }
-header.top h1 { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-size: 30px; letter-spacing: 1px; }
-header.top .logo-mark { width: 58px; height: 58px; color: #e8c476; display: block; margin: 0 auto 4px; }
+header.top h1 { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-size: 34px; letter-spacing: 1px; }
+header.top .logo-mark { width: 46px; height: 46px; color: #e8c476; display: block; margin: 0 auto 4px; }
 header.top .sub { opacity: .92; margin-top: 4px; font-size: 15px; }
 header.top .meja-badge {
   display: inline-block; margin-top: 10px; background: rgba(255,255,255,.16);
