@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Logo JCC CAFE">
+  <circle cx="120" cy="120" r="118" fill="#14532d"/>
+  <circle cx="120" cy="120" r="108" fill="none" stroke="#e8c476" stroke-width="2"/>
+  <g fill="none" stroke="#e8c476" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- uap kopi panas -->
+    <path d="M100 52 c-6 8 6 11 0 19"/>
+    <path d="M124 52 c-6 8 6 11 0 19"/>
+    <!-- cangkir -->
+    <path d="M78 88 h64 v20 a20 20 0 0 1 -20 20 h-24 a20 20 0 0 1 -20 -20 z"/>
+    <!-- gagang -->
+    <path d="M142 94 h8 a13 13 0 0 1 0 26 h-10"/>
+    <!-- tatakan -->
+    <path d="M74 142 q36 10 72 0"/>
+  </g>
+  <text x="120" y="182" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="700" font-size="30" letter-spacing="3" fill="#faf6f0">JCC CAFE</text>
+  <g fill="#e8c476">
+    <circle cx="36" cy="174" r="3"/>
+    <circle cx="204" cy="174" r="3"/>
+  </g>
+</svg>
