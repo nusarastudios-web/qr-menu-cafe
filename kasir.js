@@ -600,8 +600,26 @@ $("btn-change-token").onclick = async () => {
 };
 
 // ---------- cetak QR meja ----------
+async function ubahJumlahMeja(delta) {
+  if (!cafeInfo) return;
+  const baru = cafeInfo.tables + delta;
+  if (baru < 1) { alert("Jumlah meja minimal 1."); return; }
+  if (delta < 0 && !confirm(`Kurangi meja menjadi ${baru}? Barcode Meja ${cafeInfo.tables} tidak bisa dipakai lagi.`)) return;
+  try {
+    const data = await api("/api/admin/cafe", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, tables: baru }),
+    });
+    cafeInfo = data.cafe;
+    if ($("set-tables")) $("set-tables").value = cafeInfo.tables;
+    renderQrGrid();
+  } catch (e) { alert(e.message); }
+}
+if ($("btn-tambah-meja")) $("btn-tambah-meja").onclick = () => ubahJumlahMeja(1);
+if ($("btn-kurangi-meja")) $("btn-kurangi-meja").onclick = () => ubahJumlahMeja(-1);
 function renderQrGrid() {
   if (!cafeInfo) return;
+  if ($("meja-count")) $("meja-count").textContent = `Sekarang ada ${cafeInfo.tables} meja (Meja 1–${cafeInfo.tables}).`;
   const base = ($("print-base").value || "").trim().replace(/\?$/, "");
   const grid = $("qr-grid");
   grid.innerHTML = "";
