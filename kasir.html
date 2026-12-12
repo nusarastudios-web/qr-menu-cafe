@@ -16,6 +16,7 @@
 
 <main class="wrap-wide">
   <!-- Masuk -->
+  <p class="hint" id="kasir-loading" style="text-align:center;margin-top:24px" hidden>Memuat dashboard kasir…</p>
   <section id="view-login">
     <div class="card" style="margin-top:20px">
       <h3 style="margin-bottom:6px">Masuk Layar Kasir</h3>
@@ -196,6 +197,15 @@
   </section>
 </main>
 
+<script>
+  // bila sesi kasir tersimpan, jangan tampilkan form login sekilas saat refresh
+  try {
+    if (localStorage.getItem("qrmenu-kasir")) {
+      document.getElementById("view-login").hidden = true;
+      document.getElementById("kasir-loading").hidden = false;
+    }
+  } catch (e) {}
+</script>
 <script src="config.js"></script>
 <script type="module" src="kasir.js"></script>
   <div id="struk-print" aria-hidden="true"></div>

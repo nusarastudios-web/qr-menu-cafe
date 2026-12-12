@@ -57,6 +57,7 @@ async function login(slug, tok) {
   $("kasir-cafe-name").textContent = cafeInfo.name;
   document.title = `Layar Kasir — ${cafeInfo.name}`;
   $("view-login").hidden = true;
+  if ($("kasir-loading")) $("kasir-loading").hidden = true;
   $("view-app").hidden = false;
   fillSettings();
   renderAdminMenu();
@@ -736,6 +737,7 @@ const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
 $("login-cafe").value = params.get("cafe") || saved?.cafe || "jcc-cafe";
 if (saved?.token && (params.get("cafe") || saved.cafe)) {
   login(params.get("cafe") || saved.cafe, saved.token).catch(() => {
+    if ($("kasir-loading")) $("kasir-loading").hidden = true;
     $("view-login").hidden = false;
     $("view-app").hidden = true;
   });
