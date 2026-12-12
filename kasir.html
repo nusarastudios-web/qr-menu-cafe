@@ -35,20 +35,9 @@
 
   <!-- Aplikasi kasir -->
   <section id="view-app" hidden>
-    <div class="omset-panel" id="omset-panel">
-      <div class="label">OMSET MASUK HARI INI · <span id="omset-tanggal"></span></div>
-      <div class="big" id="omset-total">Rp0</div>
-      <div class="sub" id="omset-sub">Memuat…</div>
-      <div class="omset-grid">
-        <div class="omset-cell"><div class="k">Lewat QRIS</div><div class="v" id="omset-qris">Rp0</div></div>
-        <div class="omset-cell"><div class="k">Tunai di kasir</div><div class="v" id="omset-tunai">Rp0</div></div>
-        <div class="omset-cell"><div class="k">Pesanan lunas</div><div class="v" id="omset-jumlah">0</div></div>
-        <div class="omset-cell"><div class="k">Rata-rata / pesanan</div><div class="v" id="omset-rata">Rp0</div></div>
-      </div>
-    </div>
-
     <nav class="tabs">
       <button class="tab active" data-tab="pesanan">Pesanan</button>
+      <button class="tab" data-tab="omset">Omset</button>
       <button class="tab" data-tab="menu">Menu</button>
       <button class="tab" data-tab="pengaturan">Pengaturan</button>
       <button class="tab" data-tab="cetak">Cetak QR Meja</button>
@@ -60,6 +49,21 @@
       <div id="orders-active"></div>
       <h2 class="section">Riwayat Hari Ini</h2>
       <div id="orders-history"></div>
+    </div>
+
+    <div id="tab-omset" hidden>
+      <h2 class="section">Omset Hari Ini</h2>
+    <div class="omset-panel" id="omset-panel">
+      <div class="label">OMSET MASUK HARI INI · <span id="omset-tanggal"></span></div>
+      <div class="big" id="omset-total">Rp0</div>
+      <div class="sub" id="omset-sub">Memuat…</div>
+      <div class="omset-grid">
+        <div class="omset-cell"><div class="k">Lewat QRIS</div><div class="v" id="omset-qris">Rp0</div></div>
+        <div class="omset-cell"><div class="k">Tunai di kasir</div><div class="v" id="omset-tunai">Rp0</div></div>
+        <div class="omset-cell"><div class="k">Pesanan lunas</div><div class="v" id="omset-jumlah">0</div></div>
+        <div class="omset-cell"><div class="k">Rata-rata / pesanan</div><div class="v" id="omset-rata">Rp0</div></div>
+      </div>
+    </div>
     </div>
 
     <div id="tab-menu" hidden>
