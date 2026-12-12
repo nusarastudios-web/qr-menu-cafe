@@ -624,9 +624,67 @@ function renderQrGrid() {
     note.className = "scan-note";
     note.textContent = "Scan untuk lihat menu, pesan & bayar dari meja";
     card.appendChild(note);
+    const btnDl = document.createElement("button");
+    btnDl.className = "btn small ghost no-print";
+    btnDl.textContent = "Download PNG";
+    btnDl.onclick = () => downloadQrMeja(meja, url);
+    card.appendChild(btnDl);
     grid.appendChild(card);
   }
 }
+// kartu QR satu meja sebagai gambar PNG siap cetak sendiri
+function kartuQrCanvas(meja, url) {
+  const W = 640, H = 820;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H);
+  x.strokeStyle = "#14532d"; x.lineWidth = 6; x.strokeRect(14, 14, W - 28, H - 28);
+  x.fillStyle = "#14532d"; x.textAlign = "center";
+  x.font = "bold 44px Georgia, serif";
+  x.fillText(cafeInfo ? cafeInfo.name : "CAFE", W / 2, 92);
+  x.font = "bold 54px Arial, sans-serif";
+  x.fillText("MEJA " + meja, W / 2, 162);
+  const qr = document.createElement("canvas");
+  drawQr(qr, url, 12, 4);
+  const qs = 500;
+  x.imageSmoothingEnabled = false;
+  x.drawImage(qr, (W - qs) / 2, 196, qs, qs);
+  x.fillStyle = "#374151"; x.font = "26px Arial, sans-serif";
+  x.fillText("Scan untuk lihat menu,", W / 2, 748);
+  x.fillText("pesan & bayar dari meja", W / 2, 784);
+  return c;
+}
+function unduhCanvas(canvas, nama) {
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = nama;
+  a.click();
+}
+function downloadQrMeja(meja, url) {
+  unduhCanvas(kartuQrCanvas(meja, url), `qr-${cafeSlug}-meja-${meja}.png`);
+}
+function downloadSemuaQr() {
+  if (!cafeInfo) return;
+  const base = ($("print-base").value || "").trim().replace(/\?$/, "");
+  const kolom = 3;
+  const baris = Math.ceil(cafeInfo.tables / kolom);
+  const W = 640, H = 820, gap = 24;
+  const sheet = document.createElement("canvas");
+  sheet.width = kolom * W + (kolom + 1) * gap;
+  sheet.height = baris * H + (baris + 1) * gap;
+  const x = sheet.getContext("2d");
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, sheet.width, sheet.height);
+  for (let meja = 1; meja <= cafeInfo.tables; meja++) {
+    const url = `${base}?cafe=${encodeURIComponent(cafeSlug)}&meja=${meja}`;
+    const kartu = kartuQrCanvas(meja, url);
+    const cx = gap + ((meja - 1) % kolom) * (W + gap);
+    const cy = gap + Math.floor((meja - 1) / kolom) * (H + gap);
+    x.drawImage(kartu, cx, cy);
+  }
+  unduhCanvas(sheet, `qr-${cafeSlug}-semua-meja.png`);
+}
+if ($("btn-download-qr")) $("btn-download-qr").onclick = downloadSemuaQr;
 $("print-base").addEventListener("input", renderQrGrid);
 $("btn-print").onclick = () => window.print();
 (function initPrinter() {

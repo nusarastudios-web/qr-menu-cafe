@@ -168,7 +168,11 @@
         <input type="text" id="print-base">
         <p class="hint">Terisi otomatis dari alamat halaman ini. Ubah hanya bila alamat situs cafe berbeda.</p>
       </div>
-      <button class="btn no-print" id="btn-print">Cetak Semua QR</button>
+      <div class="row-btns no-print">
+        <button class="btn" id="btn-print">Cetak Semua QR</button>
+        <button class="btn ghost" id="btn-download-qr">Download Semua QR (PNG)</button>
+      </div>
+      <p class="hint no-print">Download menghasilkan satu gambar berisi kartu QR semua meja, siap dicetak sendiri atau dibawa ke percetakan. Tiap kartu juga bisa di-download sendiri-sendiri.</p>
       <div class="qr-grid" id="qr-grid"></div>
     </div>
   </section>
