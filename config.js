@@ -2,5 +2,5 @@
 // apiBase: "https://qr-menu-cafe.<nama-akun>.workers.dev"
 // Kosong = alamat yang sama dengan halaman ini (untuk uji lokal).
 window.QR_MENU_CONFIG = {
-  apiBase: "",
+  apiBase: "https://qr-menu-cafe.nusarastudios.workers.dev",
 };
