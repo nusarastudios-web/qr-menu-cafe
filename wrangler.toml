@@ -1,0 +1,16 @@
+# QR Menu Cafe — Worker (layanan pesanan + penyimpanan KV)
+# Deploy dari repo yang sama dengan situs Pages: npx wrangler deploy
+name = "qr-menu-cafe"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Namespace KV dibuat sekali di dashboard Cloudflare (Workers & Pages > KV),
+# lalu ID-nya ditempel di baris id di bawah sebelum deploy Worker.
+[[kv_namespaces]]
+binding = "QR_KV"
+id = "ISI_ID_KV_DARI_DASHBOARD"
+
+# Secret opsional (pasang lewat dashboard Worker > Settings > Variables,
+# atau: npx wrangler secret put MASTER_TOKEN):
+#   MASTER_TOKEN — untuk membuat cafe baru lewat /api/admin/create-cafe.
+#   Tanpa secret ini, cafe baru ditambah manual lewat KV (lihat README).

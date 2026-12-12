@@ -1,0 +1,473 @@
+// QR Menu Cafe — Worker API (Cloudflare Workers + KV)
+// Multi-cafe: tiap cafe punya menu, meja, foto QRIS, dan pesanan sendiri.
+// Data di KV:
+//   cafe:<slug>          -> { slug, name, tables, qrisImage, tokenHash, createdAt }
+//   menu:<slug>          -> { items: [...] }
+//   order:<slug>:<id>    -> pesanan lengkap
+//   orders-index:<slug>  -> ringkasan pesanan (terbaru dulu, maks 300)
+//   rl:<slug>:<ip>       -> hitungan anti-spam (TTL 60 detik)
+
+const DEMO_SLUG = "nusara-coffee";
+const DEMO_TOKEN = "nusara-demo-2026"; // token kasir demo — ganti lewat menu Pengaturan
+const INDEX_CAP = 300;
+const RATE_LIMIT_PER_MINUTE = 6;
+const MAX_ACTIVE_UNPAID_PER_TABLE = 4;
+
+const QRIS_PLACEHOLDER =
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="760" viewBox="0 0 640 760">` +
+      `<rect width="640" height="760" fill="#ffffff"/>` +
+      `<rect x="24" y="24" width="592" height="712" rx="28" fill="none" stroke="#b91c1c" stroke-width="6" stroke-dasharray="18 12"/>` +
+      `<text x="320" y="150" font-family="Arial, sans-serif" font-size="54" font-weight="bold" fill="#b91c1c" text-anchor="middle">QRIS</text>` +
+      `<text x="320" y="300" font-family="Arial, sans-serif" font-size="92" font-weight="bold" fill="#111827" text-anchor="middle">CONTOH</text>` +
+      `<text x="320" y="380" font-family="Arial, sans-serif" font-size="34" fill="#374151" text-anchor="middle">Foto QRIS cafe</text>` +
+      `<text x="320" y="430" font-family="Arial, sans-serif" font-size="34" fill="#374151" text-anchor="middle">dipasang di sini</text>` +
+      `<text x="320" y="560" font-family="Arial, sans-serif" font-size="30" fill="#6b7280" text-anchor="middle">NUSARA COFFEE</text>` +
+      `<text x="320" y="640" font-family="Arial, sans-serif" font-size="24" fill="#9ca3af" text-anchor="middle">Ganti lewat layar kasir: Pengaturan</text>` +
+      `</svg>`
+  );
+
+function v(name, options) {
+  return {
+    name,
+    options: options.map((o) =>
+      Array.isArray(o) ? { label: o[0], delta: o[1] || 0 } : { label: o, delta: 0 }
+    ),
+  };
+}
+const SUHU = () => v("Suhu", ["Dingin", "Panas"]);
+const GULA = () => v("Level Gula", ["Normal", "Less Sugar", "Tanpa Gula"]);
+const UKURAN = () => v("Ukuran", [["Reguler", 0], ["Large", 5000]]);
+const PEDAS = () => v("Level Pedas", ["Tidak Pedas", "Sedang", "Pedas", "Sangat Pedas"]);
+
+const SEED_MENU = [
+  { id: "kopi-susu-gula-aren", name: "Es Kopi Susu Gula Aren", category: "Kopi", price: 18000, desc: "Espresso, susu segar, gula aren asli.", variants: [GULA(), UKURAN()], available: true },
+  { id: "kopi-tubruk", name: "Kopi Tubruk", category: "Kopi", price: 12000, desc: "Kopi robusta diseduh tubruk, pekat dan mantap.", variants: [SUHU(), GULA()], available: true },
+  { id: "americano", name: "Americano", category: "Kopi", price: 15000, desc: "Double shot espresso dengan air, bersih tanpa susu.", variants: [SUHU(), UKURAN()], available: true },
+  { id: "caffe-latte", name: "Caffe Latte", category: "Kopi", price: 22000, desc: "Espresso dan susu steam lembut.", variants: [SUHU(), GULA(), UKURAN()], available: true },
+  { id: "cappuccino", name: "Cappuccino", category: "Kopi", price: 22000, desc: "Espresso, susu, dan busa susu tebal.", variants: [SUHU(), GULA()], available: true },
+  { id: "kopi-susu-nusantara", name: "Kopi Susu Nusantara", category: "Kopi", price: 20000, desc: "Racikan khas rumah: kopi, susu, dan rempah ringan.", variants: [SUHU(), GULA(), UKURAN()], available: true },
+  { id: "matcha-latte", name: "Matcha Latte", category: "Non-Kopi", price: 22000, desc: "Matcha premium dengan susu segar.", variants: [SUHU(), GULA(), UKURAN()], available: true },
+  { id: "red-velvet-latte", name: "Red Velvet Latte", category: "Non-Kopi", price: 22000, desc: "Manis lembut khas red velvet.", variants: [SUHU(), GULA()], available: true },
+  { id: "cokelat-klasik", name: "Cokelat Klasik", category: "Non-Kopi", price: 18000, desc: "Cokelat pekat dengan susu.", variants: [SUHU(), GULA(), UKURAN()], available: true },
+  { id: "es-teh-manis", name: "Es Teh Manis", category: "Non-Kopi", price: 8000, desc: "Teh melati diseduh segar.", variants: [GULA()], available: true },
+  { id: "lemon-tea", name: "Lemon Tea", category: "Non-Kopi", price: 12000, desc: "Teh dengan perasan lemon segar.", variants: [GULA()], available: true },
+  { id: "nasi-ayam-geprek", name: "Nasi Ayam Geprek", category: "Makanan", price: 20000, desc: "Ayam crispy digeprek sambal bawang, nasi pulen.", variants: [PEDAS()], available: true },
+  { id: "nasi-goreng-spesial", name: "Nasi Goreng Spesial", category: "Makanan", price: 25000, desc: "Nasi goreng ayam, telur, dan kerupuk.", variants: [PEDAS(), v("Telur", ["Telur Dadar", "Telur Mata Sapi"])], available: true },
+  { id: "mie-goreng-nusantara", name: "Mie Goreng Nusantara", category: "Makanan", price: 22000, desc: "Mie goreng bumbu rempah, ayam, dan sayuran.", variants: [PEDAS()], available: true },
+  { id: "indomie-telur-kornet", name: "Indomie Telur Kornet", category: "Makanan", price: 18000, desc: "Indomie goreng dengan telur dan kornet.", variants: [PEDAS()], available: true },
+  { id: "kentang-goreng", name: "Kentang Goreng", category: "Camilan", price: 15000, desc: "Kentang goreng renyah dengan saus sambal.", variants: [], available: true },
+  { id: "pisang-goreng-cokelat-keju", name: "Pisang Goreng Cokelat Keju", category: "Camilan", price: 16000, desc: "Pisang goreng tabur cokelat dan keju parut.", variants: [], available: true },
+  { id: "roti-bakar-srikaya", name: "Roti Bakar Srikaya", category: "Camilan", price: 15000, desc: "Roti bakar selai srikaya dan mentega.", variants: [], available: true },
+  { id: "singkong-keju", name: "Singkong Keju", category: "Camilan", price: 14000, desc: "Singkong goreng merekah dengan keju dan susu kental.", variants: [], available: false },
+];
+
+// ---------- util ----------
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-headers": "content-type,x-admin-token,x-master-token",
+      "cache-control": "no-store",
+    },
+  });
+}
+function err(message, status = 400) {
+  return json({ ok: false, error: message }, status);
+}
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function todayWIB(ts = Date.now()) {
+  return new Date(ts + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function newOrderId() {
+  const rand = Math.random().toString(36).slice(2, 6);
+  return Date.now().toString(36) + "-" + rand;
+}
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
+
+async function kvGet(env, key) {
+  const raw = await env.QR_KV.get(key);
+  return raw ? JSON.parse(raw) : null;
+}
+async function kvPut(env, key, value, opts) {
+  await env.QR_KV.put(key, JSON.stringify(value), opts);
+}
+
+let seedChecked = false;
+async function ensureSeed(env) {
+  if (seedChecked) return;
+  seedChecked = true;
+  const existing = await kvGet(env, `cafe:${DEMO_SLUG}`);
+  if (!existing) {
+    await kvPut(env, `cafe:${DEMO_SLUG}`, {
+      slug: DEMO_SLUG,
+      name: "NUSARA COFFEE",
+      tables: 10,
+      qrisImage: QRIS_PLACEHOLDER,
+      tokenHash: await sha256Hex(DEMO_TOKEN),
+      createdAt: Date.now(),
+    });
+    await kvPut(env, `menu:${DEMO_SLUG}`, { items: SEED_MENU });
+    await kvPut(env, `orders-index:${DEMO_SLUG}`, []);
+  }
+}
+
+async function getCafe(env, slug) {
+  if (!slug || !SLUG_RE.test(slug)) return null;
+  return kvGet(env, `cafe:${slug}`);
+}
+async function requireAdmin(env, request, slug) {
+  const cafe = await getCafe(env, slug);
+  if (!cafe) return { error: err("Cafe tidak ditemukan.", 404) };
+  const token = request.headers.get("x-admin-token") || "";
+  if (!token || (await sha256Hex(token)) !== cafe.tokenHash) {
+    return { error: err("Token kasir salah.", 401) };
+  }
+  return { cafe };
+}
+function publicCafe(cafe) {
+  return { slug: cafe.slug, name: cafe.name, tables: cafe.tables, qrisImage: cafe.qrisImage };
+}
+function orderSummary(o) {
+  return {
+    id: o.id, table: o.table, total: o.total, payMethod: o.payMethod,
+    status: o.status, paid: o.paid, guestName: o.guestName || "",
+    itemCount: o.items.reduce((s, i) => s + i.qty, 0),
+    createdAt: o.createdAt, updatedAt: o.updatedAt,
+  };
+}
+async function saveOrder(env, slug, order) {
+  await kvPut(env, `order:${slug}:${order.id}`, order);
+  const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+  const at = index.findIndex((e) => e.id === order.id);
+  if (at >= 0) index[at] = orderSummary(order);
+  else index.unshift(orderSummary(order));
+  await kvPut(env, `orders-index:${slug}`, index.slice(0, INDEX_CAP));
+}
+
+// ---------- handler ----------
+async function handle(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (request.method === "OPTIONS") return json({ ok: true });
+  await ensureSeed(env);
+
+  try {
+    // --- publik: menu cafe ---
+    if (path === "/api/menu" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const cafe = await getCafe(env, slug);
+      if (!cafe) return err("Cafe tidak ditemukan. Periksa QR di meja Anda.", 404);
+      const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
+      return json({ ok: true, cafe: publicCafe(cafe), items: menu.items });
+    }
+
+    // --- publik: buat pesanan ---
+    if (path === "/api/order" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data pesanan tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const cafe = await getCafe(env, slug);
+      if (!cafe) return err("Cafe tidak ditemukan.", 404);
+      const table = Number(body.table);
+      if (!Number.isInteger(table) || table < 1 || table > cafe.tables) {
+        return err("Nomor meja tidak dikenal. Scan ulang QR di meja Anda.");
+      }
+      const payMethod = body.payMethod === "tunai" ? "tunai" : "qris";
+      const lines = Array.isArray(body.items) ? body.items : [];
+      if (lines.length === 0 || lines.length > 50) return err("Keranjang kosong atau terlalu banyak.");
+
+      // anti-spam per IP
+      const ip = request.headers.get("cf-connecting-ip") || "lokal";
+      const rlKey = `rl:${slug}:${ip}`;
+      const rlCount = Number((await env.QR_KV.get(rlKey)) || 0);
+      if (rlCount >= RATE_LIMIT_PER_MINUTE) {
+        return err("Terlalu banyak pesanan dalam waktu singkat. Tunggu sebentar lalu coba lagi.", 429);
+      }
+
+      // batasi pesanan aktif belum lunas per meja (anti-prank)
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      const activeUnpaid = index.filter(
+        (e) => e.table === table && !e.paid && ["menunggu", "dimasak", "siap"].includes(e.status)
+      ).length;
+      if (activeUnpaid >= MAX_ACTIVE_UNPAID_PER_TABLE) {
+        return err("Meja ini masih punya pesanan yang belum lunas. Selesaikan pembayaran di kasir dulu ya.", 429);
+      }
+
+      const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
+      const byId = new Map(menu.items.map((i) => [i.id, i]));
+      const items = [];
+      let total = 0;
+      for (const line of lines) {
+        const item = byId.get(String(line.id || ""));
+        if (!item) return err("Ada menu yang tidak dikenal. Muat ulang halaman menu.");
+        if (!item.available) return err(`Menu "${item.name}" sedang habis.`);
+        const qty = Number(line.qty);
+        if (!Number.isInteger(qty) || qty < 1 || qty > 50) return err("Jumlah pesanan tidak wajar.");
+        const chosen = [];
+        let unit = item.price;
+        const selections = line.variants && typeof line.variants === "object" ? line.variants : {};
+        for (const group of item.variants || []) {
+          const label = selections[group.name];
+          const opt = group.options.find((o) => o.label === label) || group.options[0];
+          if (!opt) continue;
+          chosen.push(`${group.name}: ${opt.label}`);
+          unit += opt.delta || 0;
+        }
+        const note = String(line.note || "").slice(0, 200).trim();
+        items.push({ id: item.id, name: item.name, price: unit, qty, variants: chosen, note });
+        total += unit * qty;
+      }
+
+      const now = Date.now();
+      const order = {
+        id: newOrderId(), cafe: slug, table, items, total, payMethod,
+        status: "menunggu", paid: false,
+        guestName: String(body.guestName || "").slice(0, 60).trim(),
+        createdAt: now, updatedAt: now,
+      };
+      await saveOrder(env, slug, order);
+      await env.QR_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 60 });
+      return json({ ok: true, order }, 201);
+    }
+
+    // --- publik: status pesanan tamu ---
+    if (path === "/api/order-status" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const id = url.searchParams.get("id") || "";
+      if (!SLUG_RE.test(slug) || !id) return err("Pesanan tidak ditemukan.", 404);
+      const order = await kvGet(env, `order:${slug}:${id}`);
+      if (!order) return err("Pesanan tidak ditemukan.", 404);
+      return json({ ok: true, order });
+    }
+
+    // --- kasir: daftar pesanan (ringkasan) ---
+    if (path === "/api/kasir/orders" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      const today = todayWIB();
+      const visible = index.filter(
+        (e) => ["menunggu", "dimasak", "siap"].includes(e.status) || todayWIB(e.createdAt) === today
+      );
+      return json({ ok: true, orders: visible, cafe: publicCafe(auth.cafe) });
+    }
+
+    // --- kasir: detail satu pesanan ---
+    if (path === "/api/kasir/order" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const order = await kvGet(env, `order:${slug}:${url.searchParams.get("id") || ""}`);
+      if (!order) return err("Pesanan tidak ditemukan.", 404);
+      return json({ ok: true, order });
+    }
+
+    // --- kasir: aksi pesanan ---
+    if (path === "/api/kasir/order-action" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const order = await kvGet(env, `order:${slug}:${body.id || ""}`);
+      if (!order) return err("Pesanan tidak ditemukan.", 404);
+      const action = String(body.action || "");
+      if (action === "lunas") {
+        if (order.status === "batal") return err("Pesanan sudah dibatalkan.", 409);
+        order.paid = true;
+      } else if (action === "dimasak") {
+        if (!order.paid) return err("Pesanan belum lunas — dapur masak sesudah pembayaran terkonfirmasi.", 409);
+        if (order.status !== "menunggu") return err("Status pesanan tidak bisa diubah ke dimasak.", 409);
+        order.status = "dimasak";
+      } else if (action === "siap") {
+        if (order.status !== "dimasak") return err("Pesanan belum dimasak.", 409);
+        order.status = "siap";
+      } else if (action === "selesai") {
+        if (order.status !== "siap") return err("Pesanan belum siap diantar.", 409);
+        order.status = "selesai";
+      } else if (action === "batal") {
+        if (order.status === "selesai") return err("Pesanan sudah selesai, tidak bisa dibatalkan.", 409);
+        order.status = "batal";
+      } else {
+        return err("Aksi tidak dikenal.");
+      }
+      order.updatedAt = Date.now();
+      await saveOrder(env, slug, order);
+      return json({ ok: true, order });
+    }
+
+    // --- kasir: rekap hari ini ---
+    if (path === "/api/kasir/rekap" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      const today = todayWIB();
+      const todays = index.filter((e) => todayWIB(e.createdAt) === today && e.status !== "batal");
+      const lunas = todays.filter((e) => e.paid);
+      const omzetLunas = lunas.reduce((s, e) => s + e.total, 0);
+      return json({
+        ok: true,
+        tanggal: today,
+        jumlahPesanan: todays.length,
+        jumlahLunas: lunas.length,
+        omzetLunas,
+        omzetQris: lunas.filter((e) => e.payMethod === "qris").reduce((s, e) => s + e.total, 0),
+        omzetTunai: lunas.filter((e) => e.payMethod === "tunai").reduce((s, e) => s + e.total, 0),
+        rataRataPerPesanan: lunas.length ? Math.round(omzetLunas / lunas.length) : 0,
+        belumLunas: todays.filter((e) => !e.paid).length,
+      });
+    }
+
+    // --- admin: ambil pengaturan + menu ---
+    if (path === "/api/admin/cafe" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
+      return json({ ok: true, cafe: publicCafe(auth.cafe), items: menu.items });
+    }
+
+    // --- admin: simpan menu (ganti seluruh daftar) ---
+    if (path === "/api/admin/menu" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body || !Array.isArray(body.items)) return err("Data menu tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      if (body.items.length > 300) return err("Menu terlalu banyak (maks 300).");
+      const seen = new Set();
+      const items = [];
+      for (const raw of body.items) {
+        const name = String(raw.name || "").trim().slice(0, 80);
+        const category = String(raw.category || "Menu").trim().slice(0, 40) || "Menu";
+        const price = Math.round(Number(raw.price));
+        if (!name || !Number.isFinite(price) || price < 0 || price > 100000000) {
+          return err(`Menu "${name || "(tanpa nama)"}" tidak lengkap: nama dan harga wajib benar.`);
+        }
+        let id = String(raw.id || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60);
+        if (!id) id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "menu";
+        while (seen.has(id)) id = id + "-2";
+        seen.add(id);
+        const variants = (Array.isArray(raw.variants) ? raw.variants : []).slice(0, 4).map((g) => ({
+          name: String(g.name || "").trim().slice(0, 40),
+          options: (Array.isArray(g.options) ? g.options : []).slice(0, 12).map((o) => ({
+            label: String(o.label || "").trim().slice(0, 40),
+            delta: Math.round(Number(o.delta) || 0),
+          })).filter((o) => o.label),
+        })).filter((g) => g.name && g.options.length > 0);
+        items.push({
+          id, name, category, price,
+          desc: String(raw.desc || "").trim().slice(0, 200),
+          variants, available: raw.available !== false,
+        });
+      }
+      await kvPut(env, `menu:${slug}`, { items });
+      return json({ ok: true, items });
+    }
+
+    // --- admin: tandai menu habis/tersedia (cepat, dari layar kasir) ---
+    if (path === "/api/admin/menu-availability" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
+      const item = menu.items.find((i) => i.id === body.itemId);
+      if (!item) return err("Menu tidak ditemukan.", 404);
+      item.available = body.available === true;
+      await kvPut(env, `menu:${slug}`, menu);
+      return json({ ok: true, item });
+    }
+
+    // --- admin: simpan pengaturan cafe ---
+    if (path === "/api/admin/cafe" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const cafe = auth.cafe;
+      if (body.name !== undefined) cafe.name = String(body.name).trim().slice(0, 60) || cafe.name;
+      if (body.tables !== undefined) {
+        const t = Math.round(Number(body.tables));
+        if (!Number.isInteger(t) || t < 1 || t > 500) return err("Jumlah meja harus 1–500.");
+        cafe.tables = t;
+      }
+      if (body.qrisImage !== undefined) {
+        const img = String(body.qrisImage);
+        if (img.length > 3000000) return err("Foto QRIS terlalu besar. Pakai foto yang lebih kecil.");
+        if (img && !img.startsWith("data:image/") && !/^https:\/\//.test(img)) {
+          return err("Foto QRIS harus berupa gambar unggahan atau tautan https.");
+        }
+        cafe.qrisImage = img;
+      }
+      await kvPut(env, `cafe:${slug}`, cafe);
+      return json({ ok: true, cafe: publicCafe(cafe) });
+    }
+
+    // --- admin: ganti token kasir ---
+    if (path === "/api/admin/change-token" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const newToken = String(body.newToken || "");
+      if (newToken.length < 8) return err("Token baru minimal 8 karakter.");
+      auth.cafe.tokenHash = await sha256Hex(newToken);
+      await kvPut(env, `cafe:${slug}`, auth.cafe);
+      return json({ ok: true });
+    }
+
+    // --- master: buat cafe baru (butuh secret MASTER_TOKEN) ---
+    if (path === "/api/admin/create-cafe" && request.method === "POST") {
+      if (!env.MASTER_TOKEN) return err("Pembuatan cafe baru belum diaktifkan di server.", 403);
+      if ((request.headers.get("x-master-token") || "") !== env.MASTER_TOKEN) {
+        return err("Token master salah.", 401);
+      }
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.slug || "").trim().toLowerCase();
+      if (!SLUG_RE.test(slug)) return err("Alamat cafe (slug) hanya huruf kecil, angka, dan tanda hubung, 3–40 karakter.");
+      if (await getCafe(env, slug)) return err("Alamat cafe itu sudah dipakai.", 409);
+      const token = String(body.adminToken || "");
+      if (token.length < 8) return err("Token kasir cafe baru minimal 8 karakter.");
+      const tables = Math.round(Number(body.tables) || 10);
+      if (tables < 1 || tables > 500) return err("Jumlah meja harus 1–500.");
+      const cafe = {
+        slug,
+        name: String(body.name || slug).trim().slice(0, 60),
+        tables,
+        qrisImage: "",
+        tokenHash: await sha256Hex(token),
+        createdAt: Date.now(),
+      };
+      await kvPut(env, `cafe:${slug}`, cafe);
+      await kvPut(env, `menu:${slug}`, { items: [] });
+      await kvPut(env, `orders-index:${slug}`, []);
+      return json({ ok: true, cafe: publicCafe(cafe) }, 201);
+    }
+
+    if (path === "/api/health") return json({ ok: true, layanan: "QR Menu Cafe" });
+    return err("Alamat tidak dikenal.", 404);
+  } catch (e) {
+    return err("Terjadi gangguan di server. Coba lagi sebentar.", 500);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    return handle(request, env);
+  },
+};

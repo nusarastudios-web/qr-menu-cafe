@@ -1,0 +1,515 @@
+// Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
+import { drawQr } from "./qr.js";
+
+const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
+const $ = (id) => document.getElementById(id);
+const rupiah = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
+const params = new URLSearchParams(location.search);
+
+let cafeSlug = "";
+let token = "";
+let cafeInfo = null;
+let menuItems = [];
+let orderSummaries = [];
+const orderDetails = new Map(); // id -> {updatedAt, order}
+const seenOrderIds = new Set();
+let firstPoll = true;
+let pollTimer = null;
+let audioCtx = null;
+
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    ...options,
+    headers: { "content-type": "application/json", "x-admin-token": token, ...(options.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || "Terjadi gangguan. Coba lagi.");
+  return data;
+}
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const t = audioCtx.currentTime;
+    [880, 1174].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.18, t + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.15);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t + i * 0.16);
+      osc.stop(t + i * 0.16 + 0.16);
+    });
+  } catch {
+    /* bunyi hanya pelengkap */
+  }
+}
+
+// ---------- masuk / keluar ----------
+async function login(slug, tok) {
+  cafeSlug = slug.trim().toLowerCase();
+  token = tok.trim();
+  const data = await api(`/api/admin/cafe?cafe=${encodeURIComponent(cafeSlug)}`);
+  cafeInfo = data.cafe;
+  menuItems = data.items;
+  localStorage.setItem("qrmenu-kasir", JSON.stringify({ cafe: cafeSlug, token }));
+  $("kasir-cafe-name").textContent = cafeInfo.name;
+  document.title = `Layar Kasir — ${cafeInfo.name}`;
+  $("view-login").hidden = true;
+  $("view-app").hidden = false;
+  fillSettings();
+  renderAdminMenu();
+  renderQrGrid();
+  firstPoll = true;
+  await refresh();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(refresh, 5000);
+}
+$("btn-login").onclick = async () => {
+  $("login-error").textContent = "";
+  try {
+    await login($("login-cafe").value, $("login-token").value);
+  } catch (e) {
+    $("login-error").textContent = e.message;
+  }
+};
+$("btn-logout").onclick = () => {
+  localStorage.removeItem("qrmenu-kasir");
+  clearInterval(pollTimer);
+  location.reload();
+};
+
+// ---------- tab ----------
+document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
+  tab.onclick = () => {
+    document.querySelectorAll(".tab[data-tab]").forEach((t) => t.classList.remove("active"));
+    tab.classList.add("active");
+    for (const name of ["pesanan", "menu", "pengaturan", "cetak"]) {
+      $("tab-" + name).hidden = name !== tab.dataset.tab;
+    }
+    if (tab.dataset.tab === "cetak") renderQrGrid();
+  };
+});
+
+// ---------- polling pesanan + omset realtime ----------
+async function refresh() {
+  try {
+    const [ordersData, rekap] = await Promise.all([
+      api(`/api/kasir/orders?cafe=${encodeURIComponent(cafeSlug)}`),
+      api(`/api/kasir/rekap?cafe=${encodeURIComponent(cafeSlug)}`),
+    ]);
+    cafeInfo = ordersData.cafe;
+    orderSummaries = ordersData.orders;
+    renderOmset(rekap);
+    const newOnes = orderSummaries.filter(
+      (o) => o.status === "menunggu" && !seenOrderIds.has(o.id)
+    );
+    orderSummaries.forEach((o) => seenOrderIds.add(o.id));
+    if (!firstPoll && newOnes.length > 0) beep();
+    firstPoll = false;
+    await loadActiveDetails();
+    renderOrders();
+  } catch {
+    /* gangguan sesaat: coba lagi pada polling berikut */
+  }
+}
+function renderOmset(r) {
+  const tgl = new Date(r.tanggal + "T00:00:00+07:00").toLocaleDateString("id-ID", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta",
+  });
+  $("omset-tanggal").textContent = tgl;
+  $("omset-total").textContent = rupiah(r.omzetLunas);
+  $("omset-qris").textContent = rupiah(r.omzetQris);
+  $("omset-tunai").textContent = rupiah(r.omzetTunai);
+  $("omset-jumlah").textContent = r.jumlahLunas;
+  $("omset-rata").textContent = rupiah(r.rataRataPerPesanan);
+  const jam = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("omset-sub").textContent =
+    `${r.jumlahPesanan} pesanan hari ini · ${r.belumLunas} belum lunas · diperbarui ${jam} WIB`;
+}
+async function loadActiveDetails() {
+  const active = orderSummaries.filter((o) => ["menunggu", "dimasak", "siap"].includes(o.status));
+  await Promise.all(
+    active.map(async (summary) => {
+      const cached = orderDetails.get(summary.id);
+      if (cached && cached.updatedAt === summary.updatedAt) return;
+      try {
+        const data = await api(
+          `/api/kasir/order?cafe=${encodeURIComponent(cafeSlug)}&id=${encodeURIComponent(summary.id)}`
+        );
+        orderDetails.set(summary.id, { updatedAt: summary.updatedAt, order: data.order });
+      } catch {
+        /* abaikan, dicoba lagi polling berikut */
+      }
+    })
+  );
+}
+
+const STATUS_LABEL = {
+  menunggu: "Menunggu Konfirmasi",
+  dimasak: "Sedang Dimasak",
+  siap: "Siap Diantar",
+  selesai: "Selesai",
+  batal: "Dibatalkan",
+};
+function orderCard(summary) {
+  const detail = orderDetails.get(summary.id)?.order;
+  const card = document.createElement("div");
+  card.className = "order-card" + (summary.status === "menunggu" && !summary.paid ? " baru" : "");
+  const jam = new Date(summary.createdAt).toLocaleTimeString("id-ID", {
+    hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta",
+  });
+  const head = document.createElement("div");
+  head.className = "order-head";
+  head.innerHTML = `
+    <div>
+      <div class="order-meja">Meja ${summary.table}</div>
+      <div class="order-meta">${jam} WIB${summary.guestName ? " · " : ""}<span class="guest"></span> · No. ${summary.id}</div>
+    </div>
+    <div style="text-align:right">
+      <span class="status-pill st-${summary.status}">${STATUS_LABEL[summary.status]}</span>
+      <div style="margin-top:6px">
+        <span class="pay-pill ${summary.paid ? "lunas" : "belum"}">
+          ${summary.payMethod === "qris" ? "QRIS" : "Tunai"} · ${summary.paid ? "LUNAS" : "BELUM LUNAS"}
+        </span>
+      </div>
+    </div>`;
+  head.querySelector(".guest").textContent = summary.guestName || "";
+  card.appendChild(head);
+
+  if (detail) {
+    const ul = document.createElement("ul");
+    ul.className = "order-items";
+    for (const line of detail.items) {
+      const li = document.createElement("li");
+      li.textContent = `${line.qty}× ${line.name} — ${rupiah(line.price * line.qty)}`;
+      if (line.variants && line.variants.length) {
+        const v = document.createElement("div");
+        v.className = "var";
+        v.textContent = line.variants.join(" · ");
+        li.appendChild(v);
+      }
+      if (line.note) {
+        const n = document.createElement("div");
+        n.className = "note";
+        n.textContent = `Catatan: ${line.note}`;
+        li.appendChild(n);
+      }
+      ul.appendChild(li);
+    }
+    card.appendChild(ul);
+  }
+
+  const foot = document.createElement("div");
+  foot.className = "order-foot";
+  const total = document.createElement("div");
+  total.className = "order-total";
+  total.textContent = rupiah(summary.total);
+  foot.appendChild(total);
+
+  const actions = document.createElement("div");
+  actions.className = "order-actions";
+  const addBtn = (label, cls, action, confirmMsg) => {
+    const btn = document.createElement("button");
+    btn.className = "btn small " + cls;
+    btn.textContent = label;
+    btn.onclick = async () => {
+      if (confirmMsg && !confirm(confirmMsg)) return;
+      btn.disabled = true;
+      try {
+        await api("/api/kasir/order-action", {
+          method: "POST",
+          body: JSON.stringify({ cafe: cafeSlug, id: summary.id, action }),
+        });
+        await refresh(); // omset + status langsung ter-update
+      } catch (e) {
+        alert(e.message);
+        btn.disabled = false;
+      }
+    };
+    actions.appendChild(btn);
+    return btn;
+  };
+  if (summary.status !== "batal" && summary.status !== "selesai") {
+    if (!summary.paid) addBtn("Konfirmasi Lunas", "", "lunas");
+    if (summary.status === "menunggu") {
+      const btn = addBtn("Mulai Dimasak", "warn", "dimasak");
+      if (!summary.paid) {
+        btn.disabled = true;
+        btn.title = "Konfirmasi lunas dulu, baru dapur memasak";
+      }
+    }
+    if (summary.status === "dimasak") addBtn("Siap Diantar", "", "siap");
+    if (summary.status === "siap") addBtn("Selesai", "", "selesai");
+    addBtn("Batalkan", "danger", "batal", `Batalkan pesanan Meja ${summary.table} (${rupiah(summary.total)})?`);
+  }
+  foot.appendChild(actions);
+  card.appendChild(foot);
+  return card;
+}
+function renderOrders() {
+  const active = orderSummaries.filter((o) => ["menunggu", "dimasak", "siap"].includes(o.status));
+  const history = orderSummaries.filter((o) => ["selesai", "batal"].includes(o.status));
+  const activeBox = $("orders-active");
+  activeBox.innerHTML = active.length ? "" : '<p class="empty">Belum ada pesanan berjalan.</p>';
+  active.forEach((o) => activeBox.appendChild(orderCard(o)));
+  const histBox = $("orders-history");
+  histBox.innerHTML = history.length ? "" : '<p class="empty">Belum ada riwayat hari ini.</p>';
+  history.forEach((o) => histBox.appendChild(orderCard(o)));
+}
+
+// ---------- admin menu ----------
+function variantsToText(variants) {
+  return (variants || [])
+    .map(
+      (g) =>
+        `${g.name}: ` +
+        g.options.map((o) => o.label + (o.delta ? ` +${o.delta}` : "")).join(", ")
+    )
+    .join("\n");
+}
+function textToVariants(text) {
+  const groups = [];
+  for (const line of String(text).split("\n")) {
+    const idx = line.indexOf(":");
+    if (idx < 0) continue;
+    const name = line.slice(0, idx).trim();
+    const options = line
+      .slice(idx + 1)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => {
+        const m = s.match(/^(.*?)\s*\+(\d+)$/);
+        return m ? { label: m[1].trim(), delta: Number(m[2]) } : { label: s, delta: 0 };
+      });
+    if (name && options.length) groups.push({ name, options });
+  }
+  return groups;
+}
+function renderAdminMenu() {
+  const box = $("admin-menu-list");
+  box.innerHTML = "";
+  menuItems.forEach((item, idx) => {
+    const card = document.createElement("div");
+    card.className = "admin-item";
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700"></div>
+        <div class="hint"></div>
+      </div>
+      <span class="hint" style="white-space:nowrap">${item.available ? "Tersedia" : "Habis"}</span>
+      <label class="switch"><input type="checkbox" ${item.available ? "checked" : ""}><span class="track"></span></label>
+      <button class="btn small secondary">Edit</button>`;
+    row.querySelector("div div").textContent = item.name;
+    row.querySelector(".hint").textContent = `${item.category} · ${rupiah(item.price)}`;
+    const toggle = row.querySelector("input[type=checkbox]");
+    toggle.onchange = async () => {
+      try {
+        await api("/api/admin/menu-availability", {
+          method: "POST",
+          body: JSON.stringify({ cafe: cafeSlug, itemId: item.id, available: toggle.checked }),
+        });
+        item.available = toggle.checked;
+        renderAdminMenu();
+      } catch (e) {
+        alert(e.message);
+        toggle.checked = item.available;
+      }
+    };
+    const form = document.createElement("div");
+    form.hidden = true;
+    form.innerHTML = `
+      <div class="grid-2">
+        <div class="field"><label>Nama menu</label><input type="text" data-f="name"></div>
+        <div class="field"><label>Kategori</label><input type="text" data-f="category"></div>
+        <div class="field"><label>Harga (Rp)</label><input type="number" data-f="price" min="0" step="500"></div>
+        <div class="field"><label>Deskripsi singkat</label><input type="text" data-f="desc"></div>
+      </div>
+      <div class="field">
+        <label>Varian (satu baris per grup)</label>
+        <textarea data-f="variants" rows="3" placeholder="Level Gula: Normal, Less Sugar, Tanpa Gula&#10;Ukuran: Reguler, Large +5000"></textarea>
+        <p class="hint">Format: Nama Grup: Pilihan 1, Pilihan 2 +harga tambahan. Kosongkan bila tanpa varian.</p>
+      </div>
+      <button class="btn small danger" data-act="delete">Hapus Menu Ini</button>`;
+    form.querySelector('[data-f="name"]').value = item.name;
+    form.querySelector('[data-f="category"]').value = item.category;
+    form.querySelector('[data-f="price"]').value = item.price;
+    form.querySelector('[data-f="desc"]').value = item.desc || "";
+    form.querySelector('[data-f="variants"]').value = variantsToText(item.variants);
+    const sync = () => {
+      item.name = form.querySelector('[data-f="name"]').value;
+      item.category = form.querySelector('[data-f="category"]').value;
+      item.price = Number(form.querySelector('[data-f="price"]').value) || 0;
+      item.desc = form.querySelector('[data-f="desc"]').value;
+      item.variants = textToVariants(form.querySelector('[data-f="variants"]').value);
+    };
+    form.addEventListener("input", sync);
+    form.querySelector('[data-act="delete"]').onclick = () => {
+      if (!confirm(`Hapus menu "${item.name}"? Tekan Simpan Menu untuk menerapkan.`)) return;
+      menuItems.splice(idx, 1);
+      renderAdminMenu();
+    };
+    row.querySelector("button").onclick = () => {
+      form.hidden = !form.hidden;
+    };
+    card.append(row, form);
+    box.appendChild(card);
+  });
+}
+$("btn-add-item").onclick = () => {
+  menuItems.push({
+    id: "", name: "Menu Baru", category: "Menu", price: 10000, desc: "",
+    variants: [], available: true,
+  });
+  renderAdminMenu();
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+};
+$("btn-save-menu").onclick = async () => {
+  const msg = $("menu-msg");
+  msg.textContent = "Menyimpan…";
+  try {
+    const data = await api("/api/admin/menu", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, items: menuItems }),
+    });
+    menuItems = data.items;
+    renderAdminMenu();
+    msg.textContent = "Menu tersimpan dan langsung tampil di halaman tamu.";
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+};
+
+// ---------- pengaturan ----------
+function fillSettings() {
+  $("set-name").value = cafeInfo.name;
+  $("set-tables").value = cafeInfo.tables;
+  const preview = $("qris-preview");
+  if (cafeInfo.qrisImage) {
+    preview.src = cafeInfo.qrisImage;
+    preview.hidden = false;
+  } else {
+    preview.hidden = true;
+  }
+  $("print-base").value =
+    location.origin + location.pathname.replace(/[^/]*$/, "");
+}
+$("btn-save-settings").onclick = async () => {
+  const msg = $("settings-msg");
+  try {
+    const data = await api("/api/admin/cafe", {
+      method: "POST",
+      body: JSON.stringify({
+        cafe: cafeSlug,
+        name: $("set-name").value,
+        tables: Number($("set-tables").value),
+      }),
+    });
+    cafeInfo = data.cafe;
+    $("kasir-cafe-name").textContent = cafeInfo.name;
+    msg.textContent = "Pengaturan tersimpan.";
+    renderQrGrid();
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+};
+let pendingQrisDataUrl = "";
+$("qris-file").onchange = () => {
+  const file = $("qris-file").files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const maxSide = 900;
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    pendingQrisDataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    $("qris-preview").src = pendingQrisDataUrl;
+    $("qris-preview").hidden = false;
+    $("qris-msg").textContent = "Foto siap. Tekan Simpan Foto QRIS untuk memasangnya.";
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+};
+$("btn-save-qris").onclick = async () => {
+  const msg = $("qris-msg");
+  const value = pendingQrisDataUrl || $("qris-url").value.trim();
+  if (!value) {
+    msg.textContent = "Pilih foto QRIS atau tempel tautan gambar dulu.";
+    return;
+  }
+  try {
+    const data = await api("/api/admin/cafe", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, qrisImage: value }),
+    });
+    cafeInfo = data.cafe;
+    pendingQrisDataUrl = "";
+    msg.textContent = "Foto QRIS tersimpan dan langsung tampil ke pengunjung.";
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+};
+$("btn-change-token").onclick = async () => {
+  const msg = $("token-msg");
+  const newToken = $("new-token").value.trim();
+  try {
+    await api("/api/admin/change-token", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, newToken }),
+    });
+    token = newToken;
+    localStorage.setItem("qrmenu-kasir", JSON.stringify({ cafe: cafeSlug, token }));
+    $("new-token").value = "";
+    msg.textContent = "Token kasir berhasil diganti.";
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+};
+
+// ---------- cetak QR meja ----------
+function renderQrGrid() {
+  if (!cafeInfo) return;
+  const base = ($("print-base").value || "").trim().replace(/\?$/, "");
+  const grid = $("qr-grid");
+  grid.innerHTML = "";
+  for (let meja = 1; meja <= cafeInfo.tables; meja++) {
+    const card = document.createElement("div");
+    card.className = "qr-card";
+    const url = `${base}?cafe=${encodeURIComponent(cafeSlug)}&meja=${meja}`;
+    card.innerHTML = `
+      <div class="cafe-name"></div>
+      <div class="meja">MEJA ${meja}</div>`;
+    card.querySelector(".cafe-name").textContent = cafeInfo.name;
+    const canvas = document.createElement("canvas");
+    try {
+      drawQr(canvas, url, 8, 4);
+    } catch (e) {
+      canvas.replaceWith(document.createTextNode("Alamat terlalu panjang untuk QR: " + url));
+    }
+    card.appendChild(canvas);
+    const note = document.createElement("div");
+    note.className = "scan-note";
+    note.textContent = "Scan untuk lihat menu, pesan & bayar dari meja";
+    card.appendChild(note);
+    grid.appendChild(card);
+  }
+}
+$("print-base").addEventListener("input", renderQrGrid);
+$("btn-print").onclick = () => window.print();
+
+// ---------- mulai ----------
+const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
+$("login-cafe").value = params.get("cafe") || saved?.cafe || "nusara-coffee";
+if (saved?.token && (params.get("cafe") || saved.cafe)) {
+  login(params.get("cafe") || saved.cafe, saved.token).catch(() => {
+    $("view-login").hidden = false;
+    $("view-app").hidden = true;
+  });
+}

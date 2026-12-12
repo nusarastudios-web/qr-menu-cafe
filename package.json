@@ -1,0 +1,1 @@
+{"description":"QR Menu Cafe — pesan & bayar dari meja (Cloudflare Pages + Worker + KV)","name":"qr-menu-cafe","private":true,"scripts":{"dev":"node tools/dev-server.mjs","test":"node tools/test-local.mjs"},"type":"module","version":"1.0.0"}

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Layar Kasir — QR Menu Cafe</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="kasir-cafe-name">Layar Kasir</h1>
+  <div class="sub">Pesanan masuk, dapur, dan omset hari ini</div>
+</header>
+
+<main class="wrap-wide">
+  <!-- Masuk -->
+  <section id="view-login">
+    <div class="card" style="margin-top:20px">
+      <h3 style="margin-bottom:6px">Masuk Layar Kasir</h3>
+      <p class="hint">Masukkan alamat cafe dan token kasir yang diberikan saat pemasangan.</p>
+      <div class="field">
+        <label for="login-cafe">Alamat cafe</label>
+        <input type="text" id="login-cafe" placeholder="mis. nusara-coffee" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="login-token">Token kasir</label>
+        <input type="text" id="login-token" placeholder="Token kasir" autocomplete="off">
+      </div>
+      <button class="btn block" id="btn-login">Masuk</button>
+      <p class="hint" id="login-error" style="color:var(--danger);text-align:center;margin-top:10px"></p>
+    </div>
+  </section>
+
+  <!-- Aplikasi kasir -->
+  <section id="view-app" hidden>
+    <div class="omset-panel" id="omset-panel">
+      <div class="label">OMSET MASUK HARI INI · <span id="omset-tanggal"></span></div>
+      <div class="big" id="omset-total">Rp0</div>
+      <div class="sub" id="omset-sub">Memuat…</div>
+      <div class="omset-grid">
+        <div class="omset-cell"><div class="k">Lewat QRIS</div><div class="v" id="omset-qris">Rp0</div></div>
+        <div class="omset-cell"><div class="k">Tunai di kasir</div><div class="v" id="omset-tunai">Rp0</div></div>
+        <div class="omset-cell"><div class="k">Pesanan lunas</div><div class="v" id="omset-jumlah">0</div></div>
+        <div class="omset-cell"><div class="k">Rata-rata / pesanan</div><div class="v" id="omset-rata">Rp0</div></div>
+      </div>
+    </div>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="pesanan">Pesanan</button>
+      <button class="tab" data-tab="menu">Menu</button>
+      <button class="tab" data-tab="pengaturan">Pengaturan</button>
+      <button class="tab" data-tab="cetak">Cetak QR Meja</button>
+      <button class="tab" id="btn-logout">Keluar</button>
+    </nav>
+
+    <div id="tab-pesanan">
+      <h2 class="section">Pesanan Berjalan</h2>
+      <div id="orders-active"></div>
+      <h2 class="section">Riwayat Hari Ini</h2>
+      <div id="orders-history"></div>
+    </div>
+
+    <div id="tab-menu" hidden>
+      <h2 class="section">Kelola Menu</h2>
+      <p class="hint">Geser tombol untuk menandai menu habis/tersedia — langsung berlaku di halaman tamu.
+      Untuk mengubah nama, harga, atau varian, tekan Edit lalu Simpan Menu.</p>
+      <div id="admin-menu-list" style="margin-top:14px"></div>
+      <button class="btn secondary" id="btn-add-item">+ Tambah Menu</button>
+      <div style="height:14px"></div>
+      <button class="btn block" id="btn-save-menu">Simpan Menu</button>
+      <p class="hint" id="menu-msg" style="text-align:center;margin-top:10px"></p>
+    </div>
+
+    <div id="tab-pengaturan" hidden>
+      <h2 class="section">Pengaturan Cafe</h2>
+      <div class="card">
+        <div class="field">
+          <label for="set-name">Nama cafe</label>
+          <input type="text" id="set-name">
+        </div>
+        <div class="field">
+          <label for="set-tables">Jumlah meja</label>
+          <input type="number" id="set-tables" min="1" max="500">
+        </div>
+        <button class="btn" id="btn-save-settings">Simpan Pengaturan</button>
+        <p class="hint" id="settings-msg"></p>
+      </div>
+
+      <div class="card">
+        <h3>Foto QRIS Cafe</h3>
+        <p class="hint">Foto ini ditampilkan ke pengunjung saat memilih bayar QRIS.
+        Unggah foto QRIS permanen cafe Anda (dari DANA Bisnis / bank), atau tempel tautan gambar.</p>
+        <div style="text-align:center;margin:14px 0">
+          <img id="qris-preview" alt="Foto QRIS cafe" style="width:min(300px,86vw);border:1px solid var(--line);border-radius:12px">
+        </div>
+        <div class="field">
+          <label for="qris-file">Unggah foto QRIS</label>
+          <input type="file" id="qris-file" accept="image/*">
+        </div>
+        <div class="field">
+          <label for="qris-url">atau tautan gambar QRIS (https)</label>
+          <input type="text" id="qris-url" placeholder="https://…">
+        </div>
+        <button class="btn" id="btn-save-qris">Simpan Foto QRIS</button>
+        <p class="hint" id="qris-msg"></p>
+      </div>
+
+      <div class="card">
+        <h3>Ganti Token Kasir</h3>
+        <div class="field">
+          <label for="new-token">Token baru (minimal 8 karakter)</label>
+          <input type="text" id="new-token" autocomplete="off">
+        </div>
+        <button class="btn warn" id="btn-change-token">Ganti Token</button>
+        <p class="hint" id="token-msg"></p>
+      </div>
+    </div>
+
+    <div id="tab-cetak" hidden>
+      <h2 class="section">Cetak QR Meja</h2>
+      <p class="hint">Tempel satu QR di setiap meja. Pengunjung memindainya untuk melihat menu dan memesan.</p>
+      <div class="field">
+        <label for="print-base">Alamat halaman menu</label>
+        <input type="text" id="print-base">
+        <p class="hint">Terisi otomatis dari alamat halaman ini. Ubah hanya bila alamat situs cafe berbeda.</p>
+      </div>
+      <button class="btn no-print" id="btn-print">Cetak Semua QR</button>
+      <div class="qr-grid" id="qr-grid"></div>
+    </div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script type="module" src="kasir.js"></script>
+</body>
+</html>
