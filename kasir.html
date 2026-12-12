@@ -132,6 +132,24 @@
       </div>
 
       <div class="card">
+        <h3>Printer Struk Mini</h3>
+        <p class="hint">Pesanan yang sudah dikonfirmasi bisa dicetak ke printer thermal mini. Tekan Hubungkan Printer Bluetooth untuk mendeteksi dan menyambung printer langsung dari web ini (Chrome Android/Windows). Bila printer hanya Bluetooth klasik, pakai aplikasi RawBT di Android. Pengaturan tersimpan di perangkat kasir ini.</p>
+        <div class="field">
+          <label for="printer-lebar">Lebar kertas</label>
+          <select id="printer-lebar">
+            <option value="58">58 mm (printer mini Bluetooth)</option>
+            <option value="80">80 mm (printer kasir besar)</option>
+          </select>
+        </div>
+        <label class="check"><input type="checkbox" id="printer-auto"> Cetak struk otomatis saat Konfirmasi Lunas</label>
+        <div class="row-btns">
+          <button class="btn" id="btn-save-printer">Simpan</button>
+          <button class="btn ghost" id="btn-bt-printer">Hubungkan Printer Bluetooth</button>
+        </div>
+        <p class="hint" id="printer-bt-status">Belum ada printer Bluetooth terhubung di perangkat ini.</p>
+      </div>
+
+      <div class="card">
         <h3>Ganti Token Kasir</h3>
         <div class="field">
           <label for="new-token">Token baru (minimal 8 karakter)</label>
