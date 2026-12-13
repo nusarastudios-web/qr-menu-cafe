@@ -346,10 +346,12 @@ const STEPS = [
   { key: "selesai", title: "Selesai", desc: "Selamat menikmati. Terima kasih!" },
 ];
 function renderStatus(order) {
-  $("status-title").textContent = `Pesanan Meja ${order.table}`;
+  $("status-title").textContent = order.antrian
+    ? `Antrian ${order.antrian} · Pesanan Meja ${order.table}`
+    : `Pesanan Meja ${order.table}`;
   $("status-summary").innerHTML =
-    `<div class="order-meta">Nomor pesanan: <strong></strong> · ${new Date(order.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB</div>`;
-  $("status-summary").querySelector("strong").textContent = order.id;
+    `<div class="order-meta">${order.antrian ? `Nomor antrian: <strong>${order.antrian}</strong> · ` : ""}Nomor pesanan: <strong class="order-id"></strong> · ${new Date(order.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB</div>`;
+  $("status-summary").querySelector(".order-id").textContent = order.id;
   const stepsBox = $("status-steps");
   stepsBox.innerHTML = "";
   if (order.status === "batal") {

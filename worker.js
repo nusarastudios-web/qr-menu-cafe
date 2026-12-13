@@ -149,7 +149,7 @@ async function requireOwner(env, request, cafe) {
 }
 function orderSummary(o) {
   return {
-    id: o.id, cafe: o.cafe, table: o.table, items: o.items, total: o.total, payMethod: o.payMethod,
+    id: o.id, cafe: o.cafe, table: o.table, antrian: o.antrian || null, items: o.items, total: o.total, payMethod: o.payMethod,
     status: o.status, paid: o.paid, guestName: o.guestName || "",
     itemCount: o.items.reduce((s, i) => s + i.qty, 0),
     createdAt: o.createdAt, updatedAt: o.updatedAt,
@@ -326,8 +326,10 @@ async function handle(request, env) {
       }
 
       const now = Date.now();
+      // Nomor antrian harian: urutan pesanan masuk hari ini (WIB), mulai 1 tiap hari.
+      const antrian = index.filter((e) => todayWIB(e.createdAt) === todayWIB(now)).length + 1;
       const order = {
-        id: newOrderId(), cafe: slug, table, items, total, payMethod,
+        id: newOrderId(), cafe: slug, table, antrian, items, total, payMethod,
         status: "menunggu", paid: false,
         guestName: String(body.guestName || "").slice(0, 60).trim(),
         createdAt: now, updatedAt: now,
