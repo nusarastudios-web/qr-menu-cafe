@@ -272,7 +272,7 @@ h2.section { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-siz
 #struk-print { display: none; }
 @media print {
   body.printing-struk > *:not(#struk-print) { display: none !important; }
-  body.printing-struk #struk-print { display: block; font-family: "Courier New", monospace; color: #000; font-size: 12px; line-height: 1.45; }
+  body.printing-struk #struk-print { display: block; margin: 0 auto; font-family: "Courier New", monospace; color: #000; font-size: 12px; line-height: 1.45; }
   #struk-print.struk-58 { width: 54mm; }
   #struk-print.struk-80 { width: 76mm; font-size: 13px; }
   .s-cafe { text-align: center; font-weight: bold; font-size: 16px; }
