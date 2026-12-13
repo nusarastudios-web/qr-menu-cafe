@@ -221,7 +221,7 @@ function orderCard(summary) {
   head.className = "order-head";
   head.innerHTML = `
     <div>
-      <div class="order-meja">${summary.antrian ? `Antrian ${summary.antrian} · ` : ""}Meja ${summary.table}</div>
+      <div class="order-meja">${summary.posisiAntrian ? `Antrian ${summary.posisiAntrian} · ` : ""}Meja ${summary.table}</div>
       <div class="order-meta">${jam} WIB${summary.guestName ? " · " : ""}<span class="guest"></span> · No. ${summary.id}</div>
     </div>
     <div style="text-align:right">
@@ -319,6 +319,9 @@ function renderOrders() {
     .sort((a, b) => a.createdAt - b.createdAt);
   const history = orderSummaries.filter((o) => ["selesai", "batal"].includes(o.status))
     .sort((a, b) => b.createdAt - a.createdAt);
+  // Nomor antrian = posisi di pesanan berjalan saja; riwayat tidak dihitung.
+  active.forEach((o, i) => { o.posisiAntrian = i + 1; });
+  history.forEach((o) => { o.posisiAntrian = null; });
   const activeBox = $("orders-active");
   activeBox.innerHTML = active.length ? "" : '<p class="empty">Belum ada pesanan berjalan.</p>';
   active.forEach((o) => activeBox.appendChild(orderCard(o)));
@@ -389,7 +392,7 @@ function escposStruk(o) {
   let t = "";
   t += "\x1b@";                       // init
   t += "\x1ba\x01\x1bE\x01" + potong(cafeInfo ? cafeInfo.name : "CAFE") + "\n\x1bE\x00";
-  t += potong((o.antrian ? "Antrian " + o.antrian + " - " : "") + "Pesanan Meja " + o.table + (o.guestName ? " - " + o.guestName : "")) + "\n";
+  t += potong((o.posisiAntrian ? "Antrian " + o.posisiAntrian + " - " : "") + "Pesanan Meja " + o.table + (o.guestName ? " - " + o.guestName : "")) + "\n";
   t += potong(tgl + " WIB") + "\n";
   t += "\x1ba\x00" + "-".repeat(lebar) + "\n";
   for (const i of o.items || []) {
@@ -429,7 +432,7 @@ function printStruk(o) {
   $("struk-print").className = "struk-" + lebar;
   $("struk-print").innerHTML =
     `<div class="s-cafe">${cafeInfo ? cafeInfo.name : "CAFE"}</div>` +
-    `<div class="s-center">${o.antrian ? "Antrian " + o.antrian + " \u00b7 " : ""}Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + o.guestName : ""}</div>` +
+    `<div class="s-center">${o.posisiAntrian ? "Antrian " + o.posisiAntrian + " \u00b7 " : ""}Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + o.guestName : ""}</div>` +
     `<div class="s-center">${tgl} WIB</div>` +
     `<div class="s-line"></div>${baris}<div class="s-line"></div>` +
     `<div class="s-item s-total"><span>TOTAL</span><span>${rupiah(o.total)}</span></div>` +

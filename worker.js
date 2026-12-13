@@ -326,10 +326,8 @@ async function handle(request, env) {
       }
 
       const now = Date.now();
-      // Nomor antrian harian: urutan pesanan masuk hari ini (WIB), mulai 1 tiap hari.
-      const antrian = index.filter((e) => todayWIB(e.createdAt) === todayWIB(now)).length + 1;
       const order = {
-        id: newOrderId(), cafe: slug, table, antrian, items, total, payMethod,
+        id: newOrderId(), cafe: slug, table, items, total, payMethod,
         status: "menunggu", paid: false,
         guestName: String(body.guestName || "").slice(0, 60).trim(),
         createdAt: now, updatedAt: now,
@@ -346,7 +344,13 @@ async function handle(request, env) {
       if (!SLUG_RE.test(slug) || !id) return err("Pesanan tidak ditemukan.", 404);
       const order = await getOrder(env, slug, id);
       if (!order) return err("Pesanan tidak ditemukan.", 404);
-      return json({ ok: true, order });
+      // Posisi antrian = urutan di antara pesanan BERJALAN saja (riwayat tidak dihitung).
+      const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+      const aktif = index
+        .filter((e) => ["menunggu", "dimasak", "siap"].includes(e.status))
+        .sort((a, b) => a.createdAt - b.createdAt);
+      const posisi = aktif.findIndex((e) => e.id === id);
+      return json({ ok: true, order: { ...order, posisiAntrian: posisi >= 0 ? posisi + 1 : null } });
     }
 
     // --- kasir: daftar pesanan (ringkasan) ---
