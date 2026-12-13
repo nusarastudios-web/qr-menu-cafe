@@ -439,8 +439,12 @@ function printStruk(o) {
     `<div class="s-item"><span>Bayar</span><span>${o.payMethod === "qris" ? "QRIS" : "Tunai di kasir"}${o.paid ? " \u00b7 LUNAS" : ""}</span></div>` +
     `<div class="s-line"></div><div class="s-center">Terima kasih</div>`;
   document.body.classList.add("printing-struk");
+  // JANGAN lepas class pakai timer: di Android pratinjau cetak/Simpan PDF
+  // dirender belakangan, class yang keburu lepas bikin dokumen kosong (0 KB).
+  const selesaiCetak = () => document.body.classList.remove("printing-struk");
+  window.addEventListener("afterprint", selesaiCetak, { once: true });
   window.print();
-  setTimeout(() => document.body.classList.remove("printing-struk"), 500);
+  setTimeout(selesaiCetak, 60000); // cadangan bila afterprint tidak terpanggil
 }
 
 // ---------- admin menu ----------
