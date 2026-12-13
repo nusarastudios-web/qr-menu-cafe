@@ -83,12 +83,36 @@ async function login(slug, tok) {
 }
 $("btn-login").onclick = async () => {
   $("login-error").textContent = "";
+  const btn = $("btn-login");
+  btn.disabled = true;
+  btn.textContent = "Memeriksa…";
   try {
     await login($("login-cafe").value, $("login-token").value);
   } catch (e) {
     $("login-error").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Masuk";
   }
 };
+for (const id of ["login-cafe", "login-token"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("btn-login").click();
+  });
+}
+
+// ---------- layar penuh ----------
+function syncFullscreenLabel() {
+  $("btn-fullscreen").textContent = document.fullscreenElement ? "⛶ Keluar Layar Penuh" : "⛶ Layar Penuh";
+}
+$("btn-fullscreen").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (e) { /* sebagian browser menolak; tombol tetap bisa dicoba lagi */ }
+  syncFullscreenLabel();
+};
+document.addEventListener("fullscreenchange", syncFullscreenLabel);
 $("btn-logout").onclick = () => {
   if (!confirm("Keluar dari dashboard kasir? Untuk masuk lagi perlu token kasir.")) return;
   localStorage.removeItem("qrmenu-kasir");
@@ -804,6 +828,10 @@ if ($("btn-save-printer")) $("btn-save-printer").onclick = () => {
 };
 
 // ---------- mulai ----------
+// Agar bisa diinstal di layar utama tablet sebagai aplikasi layar penuh.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw-kasir.js").catch(() => {});
+}
 const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
 $("login-cafe").value = params.get("cafe") || saved?.cafe || "jcc-cafe";
 if (saved?.token && (params.get("cafe") || saved.cafe)) {
