@@ -846,6 +846,7 @@ const saved = JSON.parse(localStorage.getItem("qrmenu-kasir") || "null");
 $("login-cafe").value = params.get("cafe") || saved?.cafe || "jcc-cafe";
 if (saved?.token && (params.get("cafe") || saved.cafe)) {
   login(params.get("cafe") || saved.cafe, saved.token).catch(() => {
+    document.documentElement.classList.remove("kasir-sesi");
     if ($("kasir-loading")) $("kasir-loading").hidden = true;
     $("view-login").hidden = false;
     $("view-app").hidden = true;
