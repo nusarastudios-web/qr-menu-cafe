@@ -70,6 +70,7 @@ async function login(slug, tok) {
   localStorage.setItem("qrmenu-kasir", JSON.stringify({ cafe: cafeSlug, token }));
   $("kasir-cafe-name").textContent = cafeInfo.name;
   document.title = `Layar Kasir — ${cafeInfo.name}`;
+  document.documentElement.classList.remove("kasir-sesi");
   $("view-login").hidden = true;
   if ($("kasir-loading")) $("kasir-loading").hidden = true;
   $("view-app").hidden = false;
