@@ -1,5 +1,6 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
+import { urlQrMeja } from "./meja.js";
 import { buatXlsx } from "./xlsx.js";
 import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring, bunyiDimasak, bunyiSiap, bunyiSelesai } from "./suara.js";
 
@@ -771,13 +772,13 @@ if ($("btn-kurangi-meja")) $("btn-kurangi-meja").onclick = () => ubahJumlahMeja(
 function renderQrGrid() {
   if (!cafeInfo) return;
   if ($("meja-count")) $("meja-count").textContent = `Sekarang ada ${cafeInfo.tables} meja (Meja 1–${cafeInfo.tables}).`;
-  const base = ($("print-base").value || "").trim().replace(/\?$/, "");
+  const base = $("print-base").value || "";
   const grid = $("qr-grid");
   grid.innerHTML = "";
   for (let meja = 1; meja <= cafeInfo.tables; meja++) {
     const card = document.createElement("div");
     card.className = "qr-card";
-    const url = `${base}?cafe=${encodeURIComponent(cafeSlug)}&meja=${meja}`;
+    const url = urlQrMeja(base, cafeSlug, meja);
     card.innerHTML = `
       <div class="cafe-name"></div>
       <div class="meja">MEJA ${meja}</div>`;
@@ -835,7 +836,7 @@ function downloadQrMeja(meja, url) {
 }
 function downloadSemuaQr() {
   if (!cafeInfo) return;
-  const base = ($("print-base").value || "").trim().replace(/\?$/, "");
+  const base = $("print-base").value || "";
   const kolom = 3;
   const baris = Math.ceil(cafeInfo.tables / kolom);
   const W = 640, H = 820, gap = 24;
@@ -845,7 +846,7 @@ function downloadSemuaQr() {
   const x = sheet.getContext("2d");
   x.fillStyle = "#ffffff"; x.fillRect(0, 0, sheet.width, sheet.height);
   for (let meja = 1; meja <= cafeInfo.tables; meja++) {
-    const url = `${base}?cafe=${encodeURIComponent(cafeSlug)}&meja=${meja}`;
+    const url = urlQrMeja(base, cafeSlug, meja);
     const kartu = kartuQrCanvas(meja, url);
     const cx = gap + ((meja - 1) % kolom) * (W + gap);
     const cy = gap + Math.floor((meja - 1) / kolom) * (H + gap);

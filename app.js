@@ -1,8 +1,11 @@
 // Halaman tamu: menu, keranjang, pembayaran QRIS/tunai, status pesanan.
+import { parseMejaParam } from "./meja.js";
 const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
 const params = new URLSearchParams(location.search);
 const cafeSlug = params.get("cafe") || "";
-const meja = Number(params.get("meja") || 0);
+// Ketat: satu nomor bulat jelas, atau 0 = tidak bisa pesan. Parameter meja
+// ganda/rusak tidak pernah diam-diam jadi meja 1 (bug trial Pak 30 Des 2026).
+const meja = parseMejaParam(params);
 
 const $ = (id) => document.getElementById(id);
 const rupiah = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
@@ -57,8 +60,9 @@ async function loadMenu() {
       badge.hidden = false;
     } else {
       const notice = $("notice");
-      notice.textContent =
-        "Anda sedang melihat menu saja. Untuk memesan, scan kode QR yang ditempel di meja Anda.";
+      notice.textContent = params.has("meja")
+        ? "Nomor meja tidak terbaca dari alamat ini. Untuk memesan, scan ulang kode QR yang ditempel di meja Anda."
+        : "Anda sedang melihat menu saja. Untuk memesan, scan kode QR yang ditempel di meja Anda.";
       notice.hidden = false;
     }
     renderChips();
@@ -255,11 +259,22 @@ function renderCartLines() {
     box.appendChild(div);
   });
 }
+function mejaValid() {
+  return meja >= 1 && cafe && meja <= cafe.tables;
+}
 function updateCheckout() {
   const total = cartTotal();
   $("checkout-total").textContent = rupiah(total);
   $("qris-total").textContent = rupiah(total);
-  $("btn-send-order").disabled = cart.length === 0;
+  // Konfirmasi besar sebelum kirim: tamu melihat nomor mejanya sendiri,
+  // dan tombol kirim mati bila nomor meja tidak valid (lapis pengaman kedua).
+  const konfirmasi = $("cart-meja");
+  if (konfirmasi) {
+    konfirmasi.textContent = mejaValid()
+      ? `Pesanan untuk MEJA ${meja}`
+      : "Nomor meja tidak terbaca — scan ulang QR di meja Anda untuk memesan.";
+  }
+  $("btn-send-order").disabled = cart.length === 0 || !mejaValid();
   $("btn-send-order").textContent =
     payMethod === "qris" ? "Saya Sudah Bayar — Kirim Pesanan" : "Kirim Pesanan — Bayar di Kasir";
 }
@@ -299,6 +314,11 @@ document.querySelectorAll(".sheet-backdrop").forEach((backdrop) => {
 
 // ---------- kirim pesanan & status ----------
 $("btn-send-order").onclick = async () => {
+  if (!mejaValid()) {
+    $("send-error").textContent =
+      "Nomor meja tidak terbaca. Scan ulang kode QR yang ditempel di meja Anda.";
+    return;
+  }
   const btn = $("btn-send-order");
   btn.disabled = true;
   btn.textContent = "Mengirim…";
