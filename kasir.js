@@ -1,6 +1,7 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
 import { buatXlsx } from "./xlsx.js";
+import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring } from "./suara.js";
 
 const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
 const $ = (id) => document.getElementById(id);
@@ -14,10 +15,8 @@ let cafeInfo = null;
 let menuItems = [];
 let orderSummaries = [];
 const orderDetails = new Map(); // id -> {updatedAt, order}
-const seenOrderIds = new Set();
-let firstPoll = true;
 let pollTimer = null;
-let audioCtx = null;
+const pelacakSuara = buatPelacakSuara();
 
 async function api(path, options = {}) {
   const method = options.method || "GET";
@@ -42,24 +41,13 @@ async function api(path, options = {}) {
   }
   throw new Error("Koneksi ke layanan pesanan gagal. Periksa internet kasir, lalu coba lagi.");
 }
-function beep() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const t = audioCtx.currentTime;
-    [880, 1174].forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.18, t + i * 0.16);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.15);
-      osc.connect(gain).connect(audioCtx.destination);
-      osc.start(t + i * 0.16);
-      osc.stop(t + i * 0.16 + 0.16);
-    });
-  } catch {
-    /* bunyi hanya pelengkap */
-  }
+// Suara notifikasi: saklar tersimpan di perangkat kasir ini, default nyala.
+function suaraNyala() {
+  try { return localStorage.getItem("qrmenu-suara") !== "0"; } catch { return true; }
+}
+// Unlock audio pada interaksi pertama (kebijakan autoplay browser/PWA).
+for (const ev of ["pointerdown", "keydown"]) {
+  document.addEventListener(ev, () => siapkanSuara(), { passive: true });
 }
 
 // ---------- masuk / keluar ----------
@@ -79,7 +67,8 @@ async function login(slug, tok) {
   fillSettings();
   renderAdminMenu();
   renderQrGrid();
-  firstPoll = true;
+  Object.assign(pelacakSuara, buatPelacakSuara());
+  preloadSuara(); // muat bel.mp3 + cekring.mp3 sejak dashboard terbuka
   await refresh();
   clearInterval(pollTimer);
   pollTimer = setInterval(refresh, 10000);
@@ -162,12 +151,9 @@ async function refresh() {
       if ($("omset-sub")) $("omset-sub").textContent = "Terkunci — khusus owner, masukkan password owner untuk melihat omset.";
       if ($("omset-total")) $("omset-total").textContent = "•••";
     }
-    const newOnes = orderSummaries.filter(
-      (o) => o.status === "menunggu" && !seenOrderIds.has(o.id)
-    );
-    orderSummaries.forEach((o) => seenOrderIds.add(o.id));
-    if (!firstPoll && newOnes.length > 0) beep();
-    firstPoll = false;
+    const bunyi = periksaPesananSuara(pelacakSuara, orderSummaries, suaraNyala());
+    if (bunyi.bel) bunyiBel();
+    if (bunyi.cekring) setTimeout(bunyiCekring, bunyi.bel ? 1400 : 0);
     await loadActiveDetails();
     renderOrders();
   } catch {
@@ -867,6 +853,23 @@ $("btn-print").onclick = () => window.print();
   if ($("printer-lebar")) $("printer-lebar").value = set.lebar === "80" ? "80" : "58";
   if ($("printer-auto")) $("printer-auto").checked = !!set.auto;
 })();
+(function initSuara() {
+  if ($("suara-nyala")) {
+    $("suara-nyala").checked = suaraNyala();
+    $("suara-nyala").onchange = () => {
+      try { localStorage.setItem("qrmenu-suara", $("suara-nyala").checked ? "1" : "0"); } catch {}
+      $("suara-msg").textContent = $("suara-nyala").checked
+        ? "Suara notifikasi nyala di perangkat ini."
+        : "Suara notifikasi mati di perangkat ini.";
+    };
+  }
+  if ($("btn-tes-suara")) $("btn-tes-suara").onclick = () => {
+    siapkanSuara();
+    bunyiBel();
+    setTimeout(bunyiCekring, 1500);
+    $("suara-msg").textContent = "Tes: bel pesanan baru, lalu cekring pembayaran.";
+  };
+})();
 if ($("btn-clear-history")) $("btn-clear-history").onclick = async () => {
   if (!(await bukaOwner())) return;
   const ketik = prompt("Yakin membersihkan riwayat pesanan lama (sebelum hari ini)?\nPesanan hari ini dan omset tidak terhapus.\n\nKetik HAPUS untuk melanjutkan:");
@@ -891,7 +894,7 @@ if ($("btn-reset-orders")) $("btn-reset-orders").onclick = async () => {
       body: JSON.stringify({ cafe: cafeSlug, confirm: ketik.trim() }),
     });
     alert(`Reset selesai: ${data.dihapus} pesanan dihapus, omset kembali Rp0.`);
-    seenOrderIds.clear(); firstPoll = true;
+    Object.assign(pelacakSuara, buatPelacakSuara());
     refresh();
   } catch (e) { alert(e.message); }
 };
