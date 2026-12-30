@@ -74,6 +74,22 @@
         <div class="omset-cell"><div class="k">Rata-rata / pesanan</div><div class="v" id="omset-rata">Rp0</div></div>
       </div>
     </div>
+
+      <h2 class="section">Rekap Harian &amp; Bulanan</h2>
+      <div class="card">
+        <p class="hint">Rekap tersimpan permanen per tanggal (omzet, QRIS, tunai, modal, laba kotor)
+        dan tidak ikut terhapus saat riwayat pesanan dibersihkan. Khusus owner.</p>
+        <div class="field">
+          <label for="rekap-bulan">Bulan</label>
+          <input type="month" id="rekap-bulan">
+        </div>
+        <div class="row-btns">
+          <button class="btn" id="btn-rekap-excel">Unduh Excel</button>
+          <button class="btn danger" id="btn-reset-rekap">Reset Rekap</button>
+        </div>
+        <p class="hint" id="rekap-msg"></p>
+        <div id="rekap-tabel" style="overflow-x:auto;margin-top:10px"></div>
+      </div>
     </div>
 
     <div id="tab-menu" hidden>

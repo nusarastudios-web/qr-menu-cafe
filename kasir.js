@@ -1,5 +1,6 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
+import { buatXlsx } from "./xlsx.js";
 
 const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
 const $ = (id) => document.getElementById(id);
@@ -144,7 +145,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
       $("tab-" + name).hidden = name !== tab.dataset.tab;
     }
     if (tab.dataset.tab === "cetak") renderQrGrid();
-    if (tab.dataset.tab === "omset") refresh();
+    if (tab.dataset.tab === "omset") { refresh(); loadRekap(); }
   };
 });
 
@@ -187,6 +188,93 @@ function renderOmset(r) {
   $("omset-sub").textContent =
     `${r.jumlahPesanan} pesanan hari ini · ${r.belumLunas} belum lunas · diperbarui ${jam} WIB`;
 }
+
+// ---------- rekap harian & total bulanan (khusus owner) ----------
+let rekapTerakhir = null;
+function bulanIniWIB() {
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+}
+async function loadRekap() {
+  const input = $("rekap-bulan");
+  if (!input) return;
+  if (!input.value) input.value = bulanIniWIB();
+  try {
+    const data = await api(
+      `/api/kasir/rekap-bulanan?cafe=${encodeURIComponent(cafeSlug)}&bulan=${encodeURIComponent(input.value)}`
+    );
+    rekapTerakhir = data;
+    renderRekap(data);
+  } catch (e) {
+    rekapTerakhir = null;
+    if ($("rekap-msg")) $("rekap-msg").textContent = e.message;
+    if ($("rekap-tabel")) $("rekap-tabel").innerHTML = "";
+  }
+}
+function renderRekap(data) {
+  const namaBulan = new Date(data.bulan + "-01T12:00:00+07:00").toLocaleDateString("id-ID", {
+    month: "long", year: "numeric", timeZone: "Asia/Jakarta",
+  });
+  $("rekap-msg").textContent = data.hari.length
+    ? `Rekap ${namaBulan}: ${data.hari.length} hari tercatat.`
+    : `Belum ada rekap tercatat pada ${namaBulan}.`;
+  const selUang = (n) => `<td style="text-align:right">${rupiah(n)}</td>`;
+  const baris = data.hari.map((h) => {
+    const tgl = new Date(h.tanggal + "T12:00:00+07:00").toLocaleDateString("id-ID", {
+      weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Jakarta",
+    });
+    return `<tr><td>${escHtml(tgl)}</td><td style="text-align:right">${h.pesanan}</td>` +
+      `<td style="text-align:right">${h.lunas}</td>${selUang(h.omzet)}${selUang(h.omzetQris)}` +
+      `${selUang(h.omzetTunai)}${selUang(h.modal)}${selUang(h.laba)}</tr>`;
+  }).join("");
+  const t = data.total;
+  $("rekap-tabel").innerHTML =
+    `<table style="width:100%;border-collapse:collapse;font-size:14px">` +
+    `<thead><tr><th style="text-align:left">Tanggal</th><th style="text-align:right">Pesanan</th>` +
+    `<th style="text-align:right">Lunas</th><th style="text-align:right">Omzet</th>` +
+    `<th style="text-align:right">QRIS</th><th style="text-align:right">Tunai</th>` +
+    `<th style="text-align:right">Modal</th><th style="text-align:right">Laba</th></tr></thead>` +
+    `<tbody>${baris}` +
+    `<tr style="font-weight:bold;border-top:2px solid var(--line)"><td>TOTAL BULAN</td>` +
+    `<td style="text-align:right">${t.pesanan}</td><td style="text-align:right">${t.lunas}</td>` +
+    `${selUang(t.omzet)}${selUang(t.omzetQris)}${selUang(t.omzetTunai)}${selUang(t.modal)}${selUang(t.laba)}</tr>` +
+    `</tbody></table>`;
+}
+if ($("rekap-bulan")) $("rekap-bulan").addEventListener("change", loadRekap);
+if ($("btn-rekap-excel")) $("btn-rekap-excel").onclick = async () => {
+  if (!(await bukaOwner())) return;
+  if (!rekapTerakhir || rekapTerakhir.bulan !== $("rekap-bulan").value) await loadRekap();
+  if (!rekapTerakhir) return;
+  const d = rekapTerakhir;
+  const baris = [
+    ["Tanggal", "Pesanan", "Lunas", "Omzet", "QRIS", "Tunai", "Modal", "Laba"],
+    ...d.hari.map((h) => [h.tanggal, h.pesanan, h.lunas, h.omzet, h.omzetQris, h.omzetTunai, h.modal, h.laba]),
+    ["TOTAL BULAN", d.total.pesanan, d.total.lunas, d.total.omzet, d.total.omzetQris, d.total.omzetTunai, d.total.modal, d.total.laba],
+  ];
+  const isi = buatXlsx(baris, { namaSheet: `Rekap ${d.bulan}`, lebarKolom: [14, 10, 10, 14, 14, 14, 14, 14] });
+  const url = URL.createObjectURL(new Blob([isi], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `rekap-${cafeSlug}-${d.bulan}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+if ($("btn-reset-rekap")) $("btn-reset-rekap").onclick = async () => {
+  if (!(await bukaOwner())) return;
+  if (!confirm("Reset rekap harian & bulanan? Seluruh catatan rekap terhapus dan mulai dari 0 lagi. Pesanan, antrian, dan menu TIDAK ikut terhapus.")) return;
+  const ketik = prompt("Ketik RESET untuk memastikan:");
+  if (ketik === null) return;
+  try {
+    await api("/api/kasir/reset-rekap", {
+      method: "POST",
+      body: JSON.stringify({ cafe: cafeSlug, confirm: ketik.trim() }),
+    });
+    alert("Rekap sudah direset, mulai dari 0 lagi.");
+    await loadRekap();
+    refresh();
+  } catch (e) { alert(e.message); }
+};
 async function loadActiveDetails() {
   const active = orderSummaries.filter((o) => ["menunggu", "dimasak", "siap"].includes(o.status));
   await Promise.all(
@@ -811,6 +899,9 @@ if ($("btn-lock-owner")) $("btn-lock-owner").onclick = () => {
   sessionStorage.removeItem("qrmenu-owner");
   if ($("omset-total")) $("omset-total").textContent = "•••";
   if ($("omset-sub")) $("omset-sub").textContent = "Terkunci — khusus owner, masukkan password owner untuk melihat omset.";
+  rekapTerakhir = null;
+  if ($("rekap-tabel")) $("rekap-tabel").innerHTML = "";
+  if ($("rekap-msg")) $("rekap-msg").textContent = "";
   document.querySelector('.tab[data-tab="pesanan"]').click();
   alert("Menu owner terkunci lagi. Omset hanya bisa dibuka dengan password owner.");
 };

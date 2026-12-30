@@ -5,6 +5,7 @@
 //   menu:<slug>          -> { items: [...] }
 //   order:<slug>:<id>    -> pesanan lengkap
 //   orders-index:<slug>  -> ringkasan pesanan (terbaru dulu, maks 300)
+//   rekap:<slug>         -> rekap harian permanen { mulaiDari, resetPada, hari: { "YYYY-MM-DD": {...} } }
 //   rl:<slug>:<ip>       -> hitungan anti-spam (TTL 60 detik)
 
 const DEMO_SLUG = "jcc-cafe";
@@ -168,6 +169,57 @@ async function saveOrder(env, slug, order) {
   if (at >= 0) index[at] = orderSummary(order);
   else index.unshift(orderSummary(order));
   await kvPut(env, `orders-index:${slug}`, index.slice(0, INDEX_CAP));
+}
+
+// ---------- rekap harian permanen (tidak ikut terpotong INDEX_CAP) ----------
+// Definisi sama dengan omset hari ini & laporan harian: pesanan batal tidak
+// dihitung; omzet/modal/laba hanya dari pesanan lunas, dicatat pada tanggal
+// WIB pesanan dibuat. Pencatatan memakai SELISIH kontribusi sebelum->sesudah
+// setiap perubahan pesanan, jadi lunas dobel tidak dobel hitung dan batal
+// sesudah lunas mengurangi kembali. Pesanan yang dibuat sebelum reset rekap
+// (createdAt < mulaiDari) tidak pernah dihitung lagi.
+const REKAP_KUNCI = ["pesanan", "lunas", "omzet", "omzetQris", "omzetTunai", "modal", "laba"];
+const rekapKosong = () => ({ pesanan: 0, lunas: 0, omzet: 0, omzetQris: 0, omzetTunai: 0, modal: 0, laba: 0 });
+function kontribusiRekap(o) {
+  const k = rekapKosong();
+  if (!o || o.status === "batal") return k;
+  k.pesanan = 1;
+  if (o.paid) {
+    k.lunas = 1;
+    k.omzet = o.total || 0;
+    if (o.payMethod === "qris") k.omzetQris = k.omzet;
+    else k.omzetTunai = k.omzet;
+    k.modal = (o.items || []).reduce((s, i) => s + (i.hpp || 0) * i.qty, 0);
+    k.laba = k.omzet - k.modal;
+  }
+  return k;
+}
+function terapkanDeltaRekap(doc, sebelum, sesudah) {
+  const ref = sesudah || sebelum;
+  if (!ref || ref.createdAt < (doc.mulaiDari || 0)) return;
+  const tanggal = todayWIB(ref.createdAt);
+  const hari = doc.hari[tanggal] || (doc.hari[tanggal] = rekapKosong());
+  const a = kontribusiRekap(sebelum);
+  const b = kontribusiRekap(sesudah);
+  for (const kunci of REKAP_KUNCI) hari[kunci] += b[kunci] - a[kunci];
+  if (REKAP_KUNCI.every((kunci) => hari[kunci] === 0)) delete doc.hari[tanggal];
+}
+// Ambil dokumen rekap; bila belum ada, buat dari pesanan yang masih tersimpan
+// di orders-index (backfill sekali, sesudah itu dokumen selalu ada sehingga
+// tidak pernah dobel). Wajib dipanggil SEBELUM index diubah agar backfill
+// membaca keadaan lama, lalu selisih perubahan diterapkan di atasnya.
+async function ambilRekap(env, slug) {
+  const doc = await kvGet(env, `rekap:${slug}`);
+  if (doc) return doc;
+  const baru = { mulaiDari: 0, resetPada: null, hari: {} };
+  const index = (await kvGet(env, `orders-index:${slug}`)) || [];
+  for (const e of index) terapkanDeltaRekap(baru, null, e);
+  await kvPut(env, `rekap:${slug}`, baru);
+  return baru;
+}
+async function catatRekap(env, slug, doc, sebelum, sesudah) {
+  terapkanDeltaRekap(doc, sebelum, sesudah);
+  await kvPut(env, `rekap:${slug}`, doc);
 }
 
 
@@ -335,7 +387,9 @@ async function handle(request, env) {
         guestName: String(body.guestName || "").slice(0, 60).trim(),
         createdAt: now, updatedAt: now,
       };
+      const docRekap = await ambilRekap(env, slug);
       await saveOrder(env, slug, order);
+      await catatRekap(env, slug, docRekap, null, order);
       await env.QR_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 60 });
       return json({ ok: true, order: publicOrder(order) }, 201);
     }
@@ -388,6 +442,8 @@ async function handle(request, env) {
       if (auth.error) return auth.error;
       const order = await getOrder(env, slug, body.id || "");
       if (!order) return err("Pesanan tidak ditemukan.", 404);
+      const sebelum = { ...order };
+      const docRekap = await ambilRekap(env, slug);
       const action = String(body.action || "");
       if (action === "lunas") {
         if (order.status === "batal") return err("Pesanan sudah dibatalkan.", 409);
@@ -410,6 +466,7 @@ async function handle(request, env) {
       }
       order.updatedAt = Date.now();
       await saveOrder(env, slug, order);
+      await catatRekap(env, slug, docRekap, sebelum, order);
       return json({ ok: true, order });
     }
 
@@ -478,6 +535,10 @@ async function handle(request, env) {
       const index = (await kvGet(env, `orders-index:${slug}`)) || [];
       for (const e of index) await env.QR_KV.delete(`order:${slug}:${e.id}`);
       await kvPut(env, `orders-index:${slug}`, []);
+      // Tombol ini menjanjikan "omset kembali Rp0", jadi rekap permanen ikut
+      // dimulai dari 0 sejak saat ini juga.
+      const sekarang = Date.now();
+      await kvPut(env, `rekap:${slug}`, { mulaiDari: sekarang, resetPada: sekarang, hari: {} });
       return json({ ok: true, dihapus: index.length });
     }
 
@@ -504,6 +565,40 @@ async function handle(request, env) {
         rataRataPerPesanan: lunas.length ? Math.round(omzetLunas / lunas.length) : 0,
         belumLunas: todays.filter((e) => !e.paid).length,
       });
+    }
+
+    // --- owner: rekap harian per tanggal + total satu bulan ---
+    if (path === "/api/kasir/rekap-bulanan" && request.method === "GET") {
+      const slug = url.searchParams.get("cafe") || "";
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
+      const bulan = url.searchParams.get("bulan") || todayWIB().slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(bulan)) return err("Bulan harus format YYYY-MM.");
+      const doc = await ambilRekap(env, slug);
+      const hari = Object.keys(doc.hari)
+        .filter((tanggal) => tanggal.startsWith(bulan))
+        .sort()
+        .map((tanggal) => ({ tanggal, ...doc.hari[tanggal] }));
+      const total = rekapKosong();
+      for (const h of hari) for (const kunci of REKAP_KUNCI) total[kunci] += h[kunci];
+      return json({ ok: true, bulan, hari, total, mulaiDari: doc.mulaiDari || 0, resetPada: doc.resetPada || null });
+    }
+
+    // --- owner: reset rekap saja (pesanan/antrian/menu tidak disentuh) ---
+    if (path === "/api/kasir/reset-rekap" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const ownerErr = await requireOwner(env, request, auth.cafe);
+      if (ownerErr) return ownerErr;
+      if (String(body.confirm || "") !== "RESET") return err("Ketik RESET untuk memastikan.", 400);
+      const sekarang = Date.now();
+      await kvPut(env, `rekap:${slug}`, { mulaiDari: sekarang, resetPada: sekarang, hari: {} });
+      return json({ ok: true, resetPada: sekarang });
     }
 
 
