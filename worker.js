@@ -147,6 +147,9 @@ async function requireOwner(env, request, cafe) {
   }
   return null;
 }
+function publicOrder(o) {
+  return { ...o, items: (o.items || []).map(({ hpp, ...line }) => line) };
+}
 function orderSummary(o) {
   return {
     id: o.id, cafe: o.cafe, table: o.table, antrian: o.antrian || null, items: o.items, total: o.total, payMethod: o.payMethod,
@@ -265,7 +268,7 @@ async function handle(request, env) {
       const cafe = await getCafe(env, slug);
       if (!cafe) return err("Cafe tidak ditemukan. Periksa QR di meja Anda.", 404);
       const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
-      return json({ ok: true, cafe: publicCafe(cafe), items: menu.items });
+      return json({ ok: true, cafe: publicCafe(cafe), items: menu.items.map(({ hpp, ...item }) => item) });
     }
 
     // --- publik: buat pesanan ---
@@ -334,7 +337,7 @@ async function handle(request, env) {
       };
       await saveOrder(env, slug, order);
       await env.QR_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 60 });
-      return json({ ok: true, order }, 201);
+      return json({ ok: true, order: publicOrder(order) }, 201);
     }
 
     // --- publik: status pesanan tamu ---
@@ -350,7 +353,7 @@ async function handle(request, env) {
         .filter((e) => ["menunggu", "dimasak", "siap"].includes(e.status))
         .sort((a, b) => a.createdAt - b.createdAt);
       const posisi = aktif.findIndex((e) => e.id === id);
-      return json({ ok: true, order: { ...order, posisiAntrian: posisi >= 0 ? posisi + 1 : null } });
+      return json({ ok: true, order: { ...publicOrder(order), posisiAntrian: posisi >= 0 ? posisi + 1 : null } });
     }
 
     // --- kasir: daftar pesanan (ringkasan) ---

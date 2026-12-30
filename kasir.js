@@ -4,6 +4,7 @@ import { drawQr } from "./qr.js";
 const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
 const $ = (id) => document.getElementById(id);
 const rupiah = (n) => "Rp" + Number(n || 0).toLocaleString("id-ID");
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const params = new URLSearchParams(location.search);
 
 let cafeSlug = "";
@@ -151,7 +152,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
 async function refresh() {
   try {
     const ordersData = await api(`/api/kasir/orders?cafe=${encodeURIComponent(cafeSlug)}`);
-    cafeInfo = ordersData.cafe;
+    cafeInfo = { ...(cafeInfo || {}), ...ordersData.cafe };
     orderSummaries = ordersData.orders;
     try {
       const rekap = await api(`/api/kasir/rekap?cafe=${encodeURIComponent(cafeSlug)}`);
@@ -426,14 +427,14 @@ function printStruk(o) {
   const lebar = set.lebar === "80" ? "80" : "58";
   const tgl = new Date(o.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const baris = (o.items || []).map((i) =>
-    `<div class="s-item"><span>${i.qty}x ${i.name}</span><span>${rupiah(i.price * i.qty)}</span></div>` +
-    (i.variants && i.variants.length ? `<div class="s-var">${i.variants.join(" \u00b7 ")}</div>` : "") +
-    (i.note ? `<div class="s-var">Catatan: ${i.note}</div>` : "")
+    `<div class="s-item"><span>${i.qty}x ${escHtml(i.name)}</span><span>${rupiah(i.price * i.qty)}</span></div>` +
+    (i.variants && i.variants.length ? `<div class="s-var">${escHtml(i.variants.join(" \u00b7 "))}</div>` : "") +
+    (i.note ? `<div class="s-var">Catatan: ${escHtml(i.note)}</div>` : "")
   ).join("");
   $("struk-print").className = "struk-" + lebar;
   $("struk-print").innerHTML =
-    `<div class="s-cafe">${cafeInfo ? cafeInfo.name : "CAFE"}</div>` +
-    `<div class="s-center">${o.posisiAntrian ? "Antrian " + o.posisiAntrian + " \u00b7 " : ""}Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + o.guestName : ""}</div>` +
+    `<div class="s-cafe">${escHtml(cafeInfo ? cafeInfo.name : "CAFE")}</div>` +
+    `<div class="s-center">${o.posisiAntrian ? "Antrian " + o.posisiAntrian + " \u00b7 " : ""}Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + escHtml(o.guestName) : ""}</div>` +
     `<div class="s-center">${tgl} WIB</div>` +
     `<div class="s-line"></div>${baris}<div class="s-line"></div>` +
     `<div class="s-item s-total"><span>TOTAL</span><span>${rupiah(o.total)}</span></div>` +
