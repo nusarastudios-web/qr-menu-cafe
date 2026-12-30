@@ -322,3 +322,28 @@ h2.section { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-siz
 }
 
 #btn-logout { color: #b91c1c; border-color: #fecaca; margin-left: auto; }
+
+/* ---------- pesanan manual kasir ---------- */
+.manual-form h3 { font-size: 19px; }
+.manual-cat { font-weight: 800; color: var(--accent); margin: 14px 0 8px; }
+.manual-item {
+  display: flex; gap: 12px; align-items: center;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 10px 12px; margin-bottom: 8px; background: #fff;
+}
+.manual-item .info { flex: 1; min-width: 0; }
+.manual-item .name { font-weight: 700; }
+.manual-item .price { font-weight: 800; color: var(--accent-2); font-size: 14px; }
+.manual-item.habis { opacity: .55; }
+.manual-line { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 10px; background: #fff; }
+.manual-line-head { display: flex; justify-content: space-between; gap: 10px; }
+.manual-line-head .name { font-weight: 700; }
+.manual-line-head .line-total { font-weight: 800; white-space: nowrap; }
+.manual-variant { margin: 10px 0 0; }
+.manual-note {
+  width: 100%; border: 1.5px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; font-size: 15px; font-family: inherit; margin-top: 10px;
+}
+.manual-controls { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.qty-btn.small { width: 38px; height: 38px; font-size: 19px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }

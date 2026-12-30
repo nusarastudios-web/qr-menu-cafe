@@ -295,6 +295,10 @@ const STATUS_LABEL = {
   selesai: "Selesai",
   batal: "Dibatalkan",
 };
+// Label lokasi pesanan: Bungkus tampil jelas, bukan nomor meja palsu.
+function labelLokasi(o) {
+  return o.bungkus ? "Bungkus" : `Meja ${o.table}`;
+}
 function orderCard(summary) {
   const detail = orderDetails.get(summary.id)?.order;
   const card = document.createElement("div");
@@ -306,7 +310,7 @@ function orderCard(summary) {
   head.className = "order-head";
   head.innerHTML = `
     <div>
-      <div class="order-meja">Meja ${summary.table}${summary.posisiAntrian ? ` · Antrian ${summary.posisiAntrian}` : ""}</div>
+      <div class="order-meja">${labelLokasi(summary)}${summary.posisiAntrian ? ` · Antrian ${summary.posisiAntrian}` : ""}</div>
       <div class="order-meta">${jam} WIB${summary.guestName ? " · " : ""}<span class="guest"></span> · No. ${summary.id}</div>
     </div>
     <div style="text-align:right">
@@ -385,7 +389,7 @@ function orderCard(summary) {
     }
     if (summary.status === "dimasak") addBtn("Siap Diantar", "", "siap");
     if (summary.status === "siap") addBtn("Selesai", "", "selesai");
-    addBtn("Batalkan", "danger", "batal", `Batalkan pesanan Meja ${summary.table} (${rupiah(summary.total)})?`);
+    addBtn("Batalkan", "danger", "batal", `Batalkan pesanan ${labelLokasi(summary)} (${rupiah(summary.total)})?`);
   }
   if (summary.status !== "batal") {
     const btnCetak = document.createElement("button");
@@ -477,7 +481,7 @@ function escposStruk(o) {
   let t = "";
   t += "\x1b@";                       // init
   t += "\x1ba\x01\x1bE\x01" + potong(cafeInfo ? cafeInfo.name : "CAFE") + "\n\x1bE\x00";
-  t += potong((o.posisiAntrian ? "Antrian " + o.posisiAntrian + " - " : "") + "Pesanan Meja " + o.table + (o.guestName ? " - " + o.guestName : "")) + "\n";
+  t += potong((o.posisiAntrian ? "Antrian " + o.posisiAntrian + " - " : "") + "Pesanan " + labelLokasi(o) + (o.guestName ? " - " + o.guestName : "")) + "\n";
   t += potong(tgl + " WIB") + "\n";
   t += "\x1ba\x00" + "-".repeat(lebar) + "\n";
   for (const i of o.items || []) {
@@ -517,7 +521,7 @@ function printStruk(o) {
   $("struk-print").className = "struk-" + lebar;
   $("struk-print").innerHTML =
     `<div class="s-cafe">${escHtml(cafeInfo ? cafeInfo.name : "CAFE")}</div>` +
-    `<div class="s-center">${o.posisiAntrian ? "Antrian " + o.posisiAntrian + " \u00b7 " : ""}Pesanan Meja ${o.table}${o.guestName ? " \u00b7 " + escHtml(o.guestName) : ""}</div>` +
+    `<div class="s-center">${o.posisiAntrian ? "Antrian " + o.posisiAntrian + " \u00b7 " : ""}Pesanan ${labelLokasi(o)}${o.guestName ? " \u00b7 " + escHtml(o.guestName) : ""}</div>` +
     `<div class="s-center">${tgl} WIB</div>` +
     `<div class="s-line"></div>${baris}<div class="s-line"></div>` +
     `<div class="s-item s-total"><span>TOTAL</span><span>${rupiah(o.total)}</span></div>` +
@@ -536,6 +540,196 @@ function printStruk(o) {
   window.print();
   setTimeout(selesaiCetak, 60000); // cadangan bila afterprint tidak terpanggil
 }
+
+// ---------- pesanan manual (tamu pesan langsung di kasir) ----------
+let manualCart = []; // {id, qty, variants:{grup:label}, note}
+function manualUnitPrice(item, selections) {
+  let unit = item.price;
+  for (const g of item.variants || []) {
+    const opt = g.options.find((o) => o.label === selections[g.name]);
+    if (opt) unit += opt.delta || 0;
+  }
+  return unit;
+}
+function renderManualMeja() {
+  const sel = $("manual-meja");
+  if (!sel || !cafeInfo) return;
+  const sekarang = sel.value;
+  sel.innerHTML = "";
+  const optBungkus = document.createElement("option");
+  optBungkus.value = "bungkus";
+  optBungkus.textContent = "Bungkus / takeaway";
+  sel.appendChild(optBungkus);
+  for (let meja = 1; meja <= cafeInfo.tables; meja++) {
+    const opt = document.createElement("option");
+    opt.value = String(meja);
+    opt.textContent = `Meja ${meja}`;
+    sel.appendChild(opt);
+  }
+  if ([...sel.options].some((o) => o.value === sekarang)) sel.value = sekarang;
+}
+function renderManualMenu() {
+  const box = $("manual-menu");
+  if (!box) return;
+  box.innerHTML = "";
+  const kategori = [...new Set(menuItems.map((i) => i.category))];
+  for (const cat of kategori) {
+    const h = document.createElement("div");
+    h.className = "manual-cat";
+    h.textContent = cat;
+    box.appendChild(h);
+    for (const item of menuItems.filter((i) => i.category === cat)) {
+      const row = document.createElement("div");
+      row.className = "manual-item" + (item.available ? "" : " habis");
+      const info = document.createElement("div");
+      info.className = "info";
+      const nama = document.createElement("div");
+      nama.className = "name";
+      nama.textContent = item.name;
+      if (!item.available) {
+        const badge = document.createElement("span");
+        badge.className = "badge-habis";
+        badge.textContent = "Habis";
+        nama.appendChild(badge);
+      }
+      const harga = document.createElement("div");
+      harga.className = "price";
+      harga.textContent = rupiah(item.price);
+      info.append(nama, harga);
+      const btn = document.createElement("button");
+      btn.className = "btn small";
+      btn.textContent = item.available ? "+ Tambah" : "Habis";
+      btn.disabled = !item.available;
+      btn.onclick = () => {
+        const selections = {};
+        for (const g of item.variants || []) {
+          if (g.options.length) selections[g.name] = g.options[0].label;
+        }
+        manualCart.push({ id: item.id, qty: 1, variants: selections, note: "" });
+        renderManualCart();
+      };
+      row.append(info, btn);
+      box.appendChild(row);
+    }
+  }
+}
+function renderManualCart() {
+  const box = $("manual-keranjang");
+  if (!box) return;
+  box.innerHTML = manualCart.length ? "" : '<p class="empty">Keranjang masih kosong — ketuk menu di atas.</p>';
+  let total = 0;
+  manualCart.forEach((line, idx) => {
+    const item = menuItems.find((i) => i.id === line.id);
+    if (!item) return;
+    const unit = manualUnitPrice(item, line.variants);
+    total += unit * line.qty;
+    const div = document.createElement("div");
+    div.className = "manual-line";
+    const head = document.createElement("div");
+    head.className = "manual-line-head";
+    const nama = document.createElement("div");
+    nama.className = "name";
+    nama.textContent = item.name;
+    const lineTotal = document.createElement("div");
+    lineTotal.className = "line-total";
+    lineTotal.textContent = rupiah(unit * line.qty);
+    head.append(nama, lineTotal);
+    div.appendChild(head);
+    for (const g of item.variants || []) {
+      const field = document.createElement("div");
+      field.className = "field manual-variant";
+      const label = document.createElement("label");
+      label.textContent = g.name;
+      const sel = document.createElement("select");
+      for (const opt of g.options) {
+        const o = document.createElement("option");
+        o.value = opt.label;
+        o.textContent = opt.label + (opt.delta ? ` (+${rupiah(opt.delta)})` : "");
+        sel.appendChild(o);
+      }
+      sel.value = line.variants[g.name] || (g.options[0] && g.options[0].label) || "";
+      sel.onchange = () => { line.variants[g.name] = sel.value; renderManualCart(); };
+      field.append(label, sel);
+      div.appendChild(field);
+    }
+    const note = document.createElement("input");
+    note.type = "text";
+    note.className = "manual-note";
+    note.placeholder = "Catatan (boleh kosong)";
+    note.value = line.note || "";
+    note.oninput = () => { line.note = note.value; };
+    div.appendChild(note);
+    const controls = document.createElement("div");
+    controls.className = "manual-controls";
+    const kurang = document.createElement("button");
+    kurang.className = "qty-btn small";
+    kurang.textContent = "−";
+    kurang.onclick = () => {
+      line.qty -= 1;
+      if (line.qty < 1) manualCart.splice(idx, 1);
+      renderManualCart();
+    };
+    const qty = document.createElement("span");
+    qty.className = "qty-num";
+    qty.textContent = line.qty;
+    const tambah = document.createElement("button");
+    tambah.className = "qty-btn small";
+    tambah.textContent = "+";
+    tambah.onclick = () => { line.qty = Math.min(50, line.qty + 1); renderManualCart(); };
+    const hapus = document.createElement("button");
+    hapus.className = "btn small secondary";
+    hapus.textContent = "Hapus";
+    hapus.onclick = () => { manualCart.splice(idx, 1); renderManualCart(); };
+    controls.append(kurang, qty, tambah, hapus);
+    div.appendChild(controls);
+    box.appendChild(div);
+  });
+  $("manual-total").textContent = rupiah(total);
+  $("btn-simpan-manual").disabled = manualCart.length === 0;
+}
+function tutupFormManual() {
+  manualCart = [];
+  if ($("manual-nama")) $("manual-nama").value = "";
+  if ($("manual-msg")) $("manual-msg").textContent = "";
+  if ($("form-manual")) $("form-manual").hidden = true;
+  renderManualCart();
+}
+if ($("btn-pesanan-manual")) $("btn-pesanan-manual").onclick = () => {
+  const form = $("form-manual");
+  if (!form.hidden) { tutupFormManual(); return; }
+  renderManualMeja();
+  renderManualMenu();
+  renderManualCart();
+  form.hidden = false;
+  form.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+if ($("btn-batal-manual")) $("btn-batal-manual").onclick = tutupFormManual;
+if ($("btn-simpan-manual")) $("btn-simpan-manual").onclick = async () => {
+  const btn = $("btn-simpan-manual");
+  const pilihan = $("manual-meja").value;
+  btn.disabled = true;
+  btn.textContent = "Menyimpan…";
+  $("manual-msg").textContent = "";
+  try {
+    await api("/api/kasir/order-manual", {
+      method: "POST",
+      body: JSON.stringify({
+        cafe: cafeSlug,
+        ...(pilihan === "bungkus" ? { bungkus: true } : { table: Number(pilihan) }),
+        payMethod: $("manual-bayar").value,
+        guestName: $("manual-nama").value.trim(),
+        items: manualCart.map((l) => ({ id: l.id, qty: l.qty, variants: l.variants, note: l.note })),
+      }),
+    });
+    tutupFormManual();
+    await refresh(); // pesanan baru terdeteksi polling -> bel sekali, masuk antrian
+  } catch (e) {
+    $("manual-msg").textContent = e.message;
+  } finally {
+    btn.textContent = "Simpan Pesanan";
+    btn.disabled = manualCart.length === 0;
+  }
+};
 
 // ---------- admin menu ----------
 function variantsToText(variants) {

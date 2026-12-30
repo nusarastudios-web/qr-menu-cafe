@@ -153,7 +153,8 @@ function publicOrder(o) {
 }
 function orderSummary(o) {
   return {
-    id: o.id, cafe: o.cafe, table: o.table, antrian: o.antrian || null, items: o.items, total: o.total, payMethod: o.payMethod,
+    id: o.id, cafe: o.cafe, table: o.table, bungkus: o.bungkus === true, sumber: o.sumber || "qr",
+    antrian: o.antrian || null, items: o.items, total: o.total, payMethod: o.payMethod,
     status: o.status, paid: o.paid, guestName: o.guestName || "",
     itemCount: o.items.reduce((s, i) => s + i.qty, 0),
     createdAt: o.createdAt, updatedAt: o.updatedAt,
@@ -306,6 +307,52 @@ async function kirimEmailLaporan(env, cafe, laporan) {
   return { ok: false, perluLayananEmail: true, alasan: "Layanan pengirim email belum dipasang di server." };
 }
 
+// Buat pesanan tervalidasi dari menu server (harga TIDAK pernah dari klien).
+// Dipakai bersama jalur tamu QR dan pesanan manual kasir agar validasi menu
+// habis/varian/jumlah persis sama. Mengembalikan { order } atau { error }.
+async function buatPesanan(env, cafe, slug, { table, bungkus, payMethod, guestName, lines, sumber }) {
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > 50) {
+    return { error: err("Keranjang kosong atau terlalu banyak.") };
+  }
+  const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
+  const byId = new Map(menu.items.map((i) => [i.id, i]));
+  const items = [];
+  let total = 0;
+  for (const line of lines) {
+    const item = byId.get(String(line.id || ""));
+    if (!item) return { error: err("Ada menu yang tidak dikenal. Muat ulang halaman menu.") };
+    if (!item.available) return { error: err(`Menu "${item.name}" sedang habis.`) };
+    const qty = Number(line.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 50) return { error: err("Jumlah pesanan tidak wajar.") };
+    const chosen = [];
+    let unit = item.price;
+    const selections = line.variants && typeof line.variants === "object" ? line.variants : {};
+    for (const group of item.variants || []) {
+      const label = selections[group.name];
+      const opt = group.options.find((o) => o.label === label) || group.options[0];
+      if (!opt) continue;
+      chosen.push(`${group.name}: ${opt.label}`);
+      unit += opt.delta || 0;
+    }
+    const note = String(line.note || "").slice(0, 200).trim();
+    items.push({ id: item.id, name: item.name, price: unit, hpp: item.hpp || 0, qty, variants: chosen, note });
+    total += unit * qty;
+  }
+  const now = Date.now();
+  const order = {
+    id: newOrderId(), cafe: slug, table: bungkus ? null : table, bungkus: bungkus === true,
+    sumber: sumber || "qr", items, total,
+    payMethod: payMethod === "tunai" ? "tunai" : "qris",
+    status: "menunggu", paid: false,
+    guestName: String(guestName || "").slice(0, 60).trim(),
+    createdAt: now, updatedAt: now,
+  };
+  const docRekap = await ambilRekap(env, slug);
+  await saveOrder(env, slug, order);
+  await catatRekap(env, slug, docRekap, null, order);
+  return { order };
+}
+
 // ---------- handler ----------
 async function handle(request, env) {
   const url = new URL(request.url);
@@ -355,41 +402,11 @@ async function handle(request, env) {
         return err("Meja ini masih punya pesanan yang belum lunas. Selesaikan pembayaran di kasir dulu ya.", 429);
       }
 
-      const menu = (await kvGet(env, `menu:${slug}`)) || { items: [] };
-      const byId = new Map(menu.items.map((i) => [i.id, i]));
-      const items = [];
-      let total = 0;
-      for (const line of lines) {
-        const item = byId.get(String(line.id || ""));
-        if (!item) return err("Ada menu yang tidak dikenal. Muat ulang halaman menu.");
-        if (!item.available) return err(`Menu "${item.name}" sedang habis.`);
-        const qty = Number(line.qty);
-        if (!Number.isInteger(qty) || qty < 1 || qty > 50) return err("Jumlah pesanan tidak wajar.");
-        const chosen = [];
-        let unit = item.price;
-        const selections = line.variants && typeof line.variants === "object" ? line.variants : {};
-        for (const group of item.variants || []) {
-          const label = selections[group.name];
-          const opt = group.options.find((o) => o.label === label) || group.options[0];
-          if (!opt) continue;
-          chosen.push(`${group.name}: ${opt.label}`);
-          unit += opt.delta || 0;
-        }
-        const note = String(line.note || "").slice(0, 200).trim();
-        items.push({ id: item.id, name: item.name, price: unit, hpp: item.hpp || 0, qty, variants: chosen, note });
-        total += unit * qty;
-      }
-
-      const now = Date.now();
-      const order = {
-        id: newOrderId(), cafe: slug, table, items, total, payMethod,
-        status: "menunggu", paid: false,
-        guestName: String(body.guestName || "").slice(0, 60).trim(),
-        createdAt: now, updatedAt: now,
-      };
-      const docRekap = await ambilRekap(env, slug);
-      await saveOrder(env, slug, order);
-      await catatRekap(env, slug, docRekap, null, order);
+      const hasil = await buatPesanan(env, cafe, slug, {
+        table, bungkus: false, payMethod, guestName: body.guestName, lines, sumber: "qr",
+      });
+      if (hasil.error) return hasil.error;
+      const order = hasil.order;
       await env.QR_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 60 });
       return json({ ok: true, order: publicOrder(order) }, 201);
     }
@@ -468,6 +485,30 @@ async function handle(request, env) {
       await saveOrder(env, slug, order);
       await catatRekap(env, slug, docRekap, sebelum, order);
       return json({ ok: true, order });
+    }
+
+    // --- kasir: pesanan manual (tamu pesan langsung di kasir) ---
+    // WAJIB token kasir: tidak ada jalur order baru tanpa token selain tamu QR.
+    if (path === "/api/kasir/order-manual" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body) return err("Data pesanan tidak terbaca.");
+      const slug = String(body.cafe || "");
+      const auth = await requireAdmin(env, request, slug);
+      if (auth.error) return auth.error;
+      const bungkus = body.bungkus === true;
+      const table = body.table === undefined || body.table === null ? null : Number(body.table);
+      if (bungkus && table !== null) {
+        return err("Pilih salah satu: nomor meja atau Bungkus, tidak bisa dua-duanya.");
+      }
+      if (!bungkus && (!Number.isInteger(table) || table < 1 || table > auth.cafe.tables)) {
+        return err("Nomor meja tidak dikenal. Pilih meja yang ada atau Bungkus.");
+      }
+      const hasil = await buatPesanan(env, auth.cafe, slug, {
+        table, bungkus, payMethod: body.payMethod,
+        guestName: body.guestName, lines: body.items, sumber: "manual",
+      });
+      if (hasil.error) return hasil.error;
+      return json({ ok: true, order: hasil.order }, 201);
     }
 
     // --- kasir: bersihkan riwayat lama (sebelum hari ini, selesai/batal saja) ---

@@ -52,6 +52,42 @@
     </nav>
 
     <div id="tab-pesanan">
+      <button class="btn block no-print" id="btn-pesanan-manual" style="margin-top:16px">+ Pesanan Manual</button>
+      <div class="card manual-form no-print" id="form-manual" hidden style="margin-top:12px">
+        <h3>Pesanan Manual</h3>
+        <p class="hint">Untuk tamu yang pesan langsung di kasir. Pesanan masuk antrian yang sama seperti pesanan QR.</p>
+        <div class="grid-2">
+          <div class="field">
+            <label for="manual-meja">Meja / Bungkus</label>
+            <select id="manual-meja"></select>
+          </div>
+          <div class="field">
+            <label for="manual-bayar">Bayar</label>
+            <select id="manual-bayar">
+              <option value="tunai" selected>Tunai di kasir</option>
+              <option value="qris">QRIS</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="manual-nama">Nama tamu (boleh kosong)</label>
+          <input type="text" id="manual-nama" placeholder="mis. Budi" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Menu — ketuk untuk menambah</label>
+          <div id="manual-menu"></div>
+        </div>
+        <div class="field">
+          <label>Keranjang</label>
+          <div id="manual-keranjang"></div>
+        </div>
+        <div class="total-row"><span>Total</span><span id="manual-total">Rp0</span></div>
+        <p class="hint" id="manual-msg" style="color:var(--danger)"></p>
+        <div class="row-btns">
+          <button class="btn" id="btn-simpan-manual" disabled>Simpan Pesanan</button>
+          <button class="btn ghost" id="btn-batal-manual">Batal</button>
+        </div>
+      </div>
       <h2 class="section">Pesanan Berjalan</h2>
       <div id="orders-active"></div>
       <h2 class="section">Riwayat Hari Ini</h2>
