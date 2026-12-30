@@ -1,6 +1,6 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
-import { urlQrMeja } from "./meja.js";
+import { urlQrMeja, bagiLembarQr, kertasQr } from "./meja.js";
 import { buatXlsx } from "./xlsx.js";
 import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring, bunyiDimasak, bunyiSiap, bunyiSelesai } from "./suara.js";
 
@@ -857,6 +857,50 @@ function downloadSemuaQr() {
 if ($("btn-download-qr")) $("btn-download-qr").onclick = downloadSemuaQr;
 $("print-base").addEventListener("input", renderQrGrid);
 $("btn-print").onclick = () => window.print();
+// Cetak 4 QR per lembar (grid 2x2) di kertas A4 atau Folio pilihan kasir.
+// Hanya tampilan cetak yang berubah; layar biasa dan cetak QR lama tetap sama.
+function cetakQr4PerLembar() {
+  if (!cafeInfo) return;
+  const pilihan = ($("kertas-qr") && $("kertas-qr").value) || "a4";
+  const kertas = kertasQr(pilihan);
+  const base = $("print-base").value || "";
+  const wadah = $("qr-print-lembar");
+  wadah.innerHTML = "";
+  wadah.className = "kertas-" + (pilihan === "folio" ? "folio" : "a4");
+  for (const kartuLembar of bagiLembarQr(cafeInfo.tables, 4)) {
+    const lembar = document.createElement("div");
+    lembar.className = "qr-lembar";
+    for (const meja of kartuLembar) {
+      const url = urlQrMeja(base, cafeSlug, meja);
+      const kartu = document.createElement("div");
+      kartu.className = "qr-kartu-cetak";
+      const nama = document.createElement("div");
+      nama.className = "cafe-name";
+      nama.textContent = cafeInfo.name;
+      const label = document.createElement("div");
+      label.className = "meja";
+      label.textContent = "MEJA " + meja;
+      const canvas = document.createElement("canvas");
+      try {
+        drawQr(canvas, url, 10, 4);
+      } catch (e) {
+        canvas.replaceWith(document.createTextNode("Alamat terlalu panjang untuk QR: " + url));
+      }
+      const note = document.createElement("div");
+      note.className = "scan-note";
+      note.textContent = "Scan untuk pesan & bayar";
+      kartu.append(nama, label, canvas, note);
+      lembar.appendChild(kartu);
+    }
+    wadah.appendChild(lembar);
+  }
+  document.body.classList.add("printing-qr4");
+  const selesaiCetak = () => document.body.classList.remove("printing-qr4");
+  window.addEventListener("afterprint", selesaiCetak, { once: true });
+  window.print();
+  setTimeout(selesaiCetak, 60000); // cadangan bila afterprint tidak terpanggil
+}
+if ($("btn-print-4")) $("btn-print-4").onclick = cetakQr4PerLembar;
 (function initPrinter() {
   const set = printerSetting();
   if ($("printer-lebar")) $("printer-lebar").value = set.lebar === "80" ? "80" : "58";

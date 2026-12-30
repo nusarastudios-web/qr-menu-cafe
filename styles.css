@@ -273,6 +273,40 @@ h2.section { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-siz
   .qr-card { break-inside: avoid; }
 }
 
+/* ---------- cetak QR 4 per lembar (A4 / Folio) ---------- */
+#qr-print-lembar { display: none; }
+@page qr-a4 { size: A4 portrait; margin: 10mm; }
+@page qr-folio { size: 215mm 330mm; margin: 10mm; }
+@media print {
+  body.printing-qr4 > *:not(#qr-print-lembar) { display: none !important; }
+  body.printing-qr4 #qr-print-lembar { display: block; }
+  #qr-print-lembar.kertas-a4 .qr-lembar { page: qr-a4; }
+  #qr-print-lembar.kertas-folio .qr-lembar { page: qr-folio; }
+  .qr-lembar {
+    display: flex; flex-wrap: wrap; align-content: flex-start;
+    break-after: page; break-inside: avoid; page-break-inside: avoid;
+  }
+  /* Tinggi lembar tetap di bawah area cetak (margin 10mm) agar 4 kartu
+     tidak pernah bocor/terfragmentasi ke halaman berikutnya. */
+  #qr-print-lembar.kertas-a4 .qr-lembar { height: 275mm; }
+  #qr-print-lembar.kertas-folio .qr-lembar { height: 308mm; }
+  .qr-lembar:last-child { break-after: auto; }
+  .qr-kartu-cetak {
+    width: 50%; height: 50%;
+    border: 1px dashed #666; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 5mm 4mm; break-inside: avoid; overflow: hidden;
+  }
+  /* Kartu mengisi sel grid: A4 +-95x137mm, Folio +-97x154mm. */
+  .qr-kartu-cetak .cafe-name {
+    font-family: "Fraunces", Georgia, serif; font-weight: 700;
+    letter-spacing: 1px; font-size: 20pt; line-height: 1.15; color: #14532d;
+  }
+  .qr-kartu-cetak .meja { font-size: 34pt; line-height: 1.15; font-weight: 900; color: #14532d; margin: 3mm 0; }
+  .qr-kartu-cetak canvas { width: 68mm; height: 68mm; flex: none; }
+  .qr-kartu-cetak .scan-note { color: #374151; font-size: 14pt; line-height: 1.15; margin-top: 4mm; }
+}
+
 /* ---------- struk printer mini ---------- */
 #struk-print { display: none; }
 @media print {

@@ -239,6 +239,17 @@
         <button class="btn" id="btn-print">Cetak Semua QR</button>
         <button class="btn ghost" id="btn-download-qr">Download Semua QR (PNG)</button>
       </div>
+      <div class="field no-print">
+        <label for="kertas-qr">Ukuran kertas cetak 4 QR per lembar</label>
+        <select id="kertas-qr">
+          <option value="a4" selected>A4 (21 x 29,7 cm)</option>
+          <option value="folio">Folio / F4 (21,5 x 33 cm)</option>
+        </select>
+      </div>
+      <div class="row-btns no-print">
+        <button class="btn" id="btn-print-4">Cetak 4 QR per Lembar</button>
+      </div>
+      <p class="hint no-print">Satu lembar jadi 4 kartu QR besar (2 x 2) dengan garis potong putus-putus, tinggal digunting dan dilaminating. Semua meja tercetak berurutan, 4 kartu per lembar.</p>
       <p class="hint no-print">Download menghasilkan satu gambar berisi kartu QR semua meja, siap dicetak sendiri atau dibawa ke percetakan. Tiap kartu juga bisa di-download sendiri-sendiri.</p>
       <div class="card no-print">
         <h3>Jumlah Meja</h3>
@@ -266,5 +277,6 @@
 <script src="config.js"></script>
 <script type="module" src="kasir.js"></script>
   <div id="struk-print" aria-hidden="true"></div>
+  <div id="qr-print-lembar" aria-hidden="true"></div>
 </body>
 </html>

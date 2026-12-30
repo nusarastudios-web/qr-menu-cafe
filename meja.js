@@ -30,3 +30,23 @@ export function baseQrBersih(base) {
 export function urlQrMeja(base, cafeSlug, meja) {
   return `${baseQrBersih(base)}?cafe=${encodeURIComponent(cafeSlug)}&meja=${meja}`;
 }
+
+// Cetak QR 4 per lembar (grid 2x2). Pilihan kertas Pak Chandra 30 Des 2026:
+// A4 (default) atau Folio/F4. Ukuran mm; margin cetak aman 10mm.
+export const KERTAS_QR = {
+  a4: { nama: "A4", lebar: 210, tinggi: 297 },
+  folio: { nama: "Folio (F4)", lebar: 215, tinggi: 330 },
+};
+export function kertasQr(pilihan) {
+  return KERTAS_QR[pilihan] || KERTAS_QR.a4;
+}
+// Bagi nomor meja 1..jumlahMeja menjadi lembar-lembar berisi maks perLembar kartu.
+export function bagiLembarQr(jumlahMeja, perLembar = 4) {
+  const lembar = [];
+  for (let mulai = 1; mulai <= jumlahMeja; mulai += perLembar) {
+    const kartu = [];
+    for (let meja = mulai; meja < mulai + perLembar && meja <= jumlahMeja; meja++) kartu.push(meja);
+    lembar.push(kartu);
+  }
+  return lembar;
+}
