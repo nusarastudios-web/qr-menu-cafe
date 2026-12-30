@@ -1,7 +1,7 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
 import { buatXlsx } from "./xlsx.js";
-import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring } from "./suara.js";
+import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring, bunyiDimasak, bunyiSiap, bunyiSelesai } from "./suara.js";
 
 const API = (window.QR_MENU_CONFIG && window.QR_MENU_CONFIG.apiBase) || "";
 const $ = (id) => document.getElementById(id);
@@ -68,7 +68,7 @@ async function login(slug, tok) {
   renderAdminMenu();
   renderQrGrid();
   Object.assign(pelacakSuara, buatPelacakSuara());
-  preloadSuara(); // muat bel.mp3 + cekring.mp3 sejak dashboard terbuka
+  preloadSuara(); // muat semua file suara sejak dashboard terbuka
   await refresh();
   clearInterval(pollTimer);
   pollTimer = setInterval(refresh, 10000);
@@ -152,8 +152,16 @@ async function refresh() {
       if ($("omset-total")) $("omset-total").textContent = "•••";
     }
     const bunyi = periksaPesananSuara(pelacakSuara, orderSummaries, suaraNyala());
-    if (bunyi.bel) bunyiBel();
-    if (bunyi.cekring) setTimeout(bunyiCekring, bunyi.bel ? 1400 : 0);
+    // Bunyikan berurutan agar tidak saling menimpa bila beberapa kejadian
+    // datang dalam satu polling (mis. pesanan baru langsung lunas).
+    const antreBunyi = [
+      bunyi.bel && bunyiBel,
+      bunyi.dimasak && bunyiDimasak,
+      bunyi.siap && bunyiSiap,
+      bunyi.selesai && bunyiSelesai,
+      bunyi.cekring && bunyiCekring,
+    ].filter(Boolean);
+    antreBunyi.forEach((fn, i) => setTimeout(fn, i * 1100));
     await loadActiveDetails();
     renderOrders();
   } catch {
