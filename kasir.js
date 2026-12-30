@@ -305,7 +305,7 @@ function orderCard(summary) {
   head.className = "order-head";
   head.innerHTML = `
     <div>
-      <div class="order-meja">${summary.posisiAntrian ? `Antrian ${summary.posisiAntrian} · ` : ""}Meja ${summary.table}</div>
+      <div class="order-meja">Meja ${summary.table}${summary.posisiAntrian ? ` · Antrian ${summary.posisiAntrian}` : ""}</div>
       <div class="order-meta">${jam} WIB${summary.guestName ? " · " : ""}<span class="guest"></span> · No. ${summary.id}</div>
     </div>
     <div style="text-align:right">

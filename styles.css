@@ -213,7 +213,7 @@ footer.foot { text-align: center; color: var(--muted); font-size: 13px; padding:
 .order-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
 .order-card.baru { border-color: var(--accent-2); box-shadow: 0 0 0 2px #fde68a; }
 .order-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.order-meja { font-size: 22px; font-weight: 900; }
+.order-meja { font-size: 22px; font-weight: 900; white-space: nowrap; }
 .order-meta { color: var(--muted); font-size: 14px; }
 .status-pill { font-size: 13px; font-weight: 800; padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
 .st-menunggu { background: #fef3c7; color: #92400e; }
