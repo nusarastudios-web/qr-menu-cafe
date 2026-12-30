@@ -1,6 +1,6 @@
 // Layar kasir/dapur + admin menu + pengaturan + cetak QR meja.
 import { drawQr } from "./qr.js";
-import { urlQrMeja, bagiLembarQr, kertasQr } from "./meja.js";
+import { urlQrMeja, bagiLembarQr, kertasQr, cssPageQr } from "./meja.js";
 import { buatXlsx } from "./xlsx.js";
 import { buatPelacakSuara, periksaPesananSuara, preloadSuara, siapkanSuara, bunyiBel, bunyiCekring, bunyiDimasak, bunyiSiap, bunyiSelesai } from "./suara.js";
 
@@ -523,6 +523,11 @@ function printStruk(o) {
     `<div class="s-item s-total"><span>TOTAL</span><span>${rupiah(o.total)}</span></div>` +
     `<div class="s-item"><span>Bayar</span><span>${o.payMethod === "qris" ? "QRIS" : "Tunai di kasir"}${o.paid ? " \u00b7 LUNAS" : ""}</span></div>` +
     `<div class="s-line"></div><div class="s-center">Terima kasih</div>`;
+  // Mode cetak QR 4-per-lembar yang masih menempel harus lepas dulu,
+  // kalau tidak kedua aturan saling menyembunyikan dan struk ikut kosong.
+  document.body.classList.remove("printing-qr4");
+  const gayaQr = document.getElementById("qr-page-ukuran");
+  if (gayaQr) gayaQr.remove();
   document.body.classList.add("printing-struk");
   // JANGAN lepas class pakai timer: di Android pratinjau cetak/Simpan PDF
   // dirender belakangan, class yang keburu lepas bikin dokumen kosong (0 KB).
@@ -856,7 +861,17 @@ function downloadSemuaQr() {
 }
 if ($("btn-download-qr")) $("btn-download-qr").onclick = downloadSemuaQr;
 $("print-base").addEventListener("input", renderQrGrid);
-$("btn-print").onclick = () => window.print();
+// Lepas mode cetak QR 4-per-lembar. HANYA dipanggil saat aksi cetak lain
+// dimulai (cetak QR lama / struk), TIDAK PERNAH dari afterprint/timer:
+// di Chrome Android afterprint bisa terpanggil sebelum pratinjau/Simpan PDF
+// selesai dirender, dan kelas yang keburu lepas menyembunyikan lembar QR
+// (wadah kembali display:none) sehingga PDF kosong 0 KB.
+function lepasModeCetakQr4() {
+  document.body.classList.remove("printing-qr4");
+  const gaya = document.getElementById("qr-page-ukuran");
+  if (gaya) gaya.remove();
+}
+$("btn-print").onclick = () => { lepasModeCetakQr4(); window.print(); };
 // Cetak 4 QR per lembar (grid 2x2) di kertas A4 atau Folio pilihan kasir.
 // Hanya tampilan cetak yang berubah; layar biasa dan cetak QR lama tetap sama.
 function cetakQr4PerLembar() {
@@ -894,11 +909,23 @@ function cetakQr4PerLembar() {
     }
     wadah.appendChild(lembar);
   }
+  // Ukuran kertas via @page polos yang disuntik sekarang (bukan named page).
+  let gaya = document.getElementById("qr-page-ukuran");
+  if (!gaya) {
+    gaya = document.createElement("style");
+    gaya.id = "qr-page-ukuran";
+    document.head.appendChild(gaya);
+  }
+  gaya.textContent = cssPageQr(pilihan);
+  document.body.classList.remove("printing-struk");
   document.body.classList.add("printing-qr4");
-  const selesaiCetak = () => document.body.classList.remove("printing-qr4");
-  window.addEventListener("afterprint", selesaiCetak, { once: true });
-  window.print();
-  setTimeout(selesaiCetak, 60000); // cadangan bila afterprint tidak terpanggil
+  // Kelas printing-qr4 SENGAJA dibiarkan menempel sesudah print():
+  // ia hanya berpengaruh di @media print (layar biasa tidak berubah),
+  // dan melepasnya lewat afterprint/timer adalah penyebab PDF 0 KB di
+  // Android (PDF dirender belakangan, sesudah afterprint terpanggil).
+  // Mode ini dilepas oleh aksi cetak berikutnya (lihat lepasModeCetakQr4).
+  // Tunggu dua frame agar canvas QR benar-benar terlukis sebelum snapshot.
+  requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
 }
 if ($("btn-print-4")) $("btn-print-4").onclick = cetakQr4PerLembar;
 (function initPrinter() {

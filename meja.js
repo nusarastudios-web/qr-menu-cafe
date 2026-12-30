@@ -40,6 +40,16 @@ export const KERTAS_QR = {
 export function kertasQr(pilihan) {
   return KERTAS_QR[pilihan] || KERTAS_QR.a4;
 }
+// CSS @page untuk cetak QR, disuntik kasir.js saat tombol cetak ditekan.
+// Sengaja TANPA named page (@page qr-a4 + properti page:): dukungan
+// Chrome Android/tablet untuk named page tidak andal dan ikut dicurigai
+// membuat Simpan PDF menghasilkan file 0 KB (bug Pak Chandra 30 Des 2026).
+// @page polos dengan size eksplisit adalah jalur paling standar.
+export function cssPageQr(pilihan) {
+  const k = kertasQr(pilihan);
+  const size = pilihan === "folio" ? `${k.lebar}mm ${k.tinggi}mm` : "A4 portrait";
+  return `@page { size: ${size}; margin: 10mm; }`;
+}
 // Bagi nomor meja 1..jumlahMeja menjadi lembar-lembar berisi maks perLembar kartu.
 export function bagiLembarQr(jumlahMeja, perLembar = 4) {
   const lembar = [];

@@ -275,13 +275,12 @@ h2.section { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-siz
 
 /* ---------- cetak QR 4 per lembar (A4 / Folio) ---------- */
 #qr-print-lembar { display: none; }
-@page qr-a4 { size: A4 portrait; margin: 10mm; }
-@page qr-folio { size: 215mm 330mm; margin: 10mm; }
+/* Ukuran kertas (@page size + margin 10mm) disuntik kasir.js saat cetak
+   lewat cssPageQr() di meja.js — tanpa named page, yang tidak andal di
+   Chrome Android dan dicurigai ikut membuat Simpan PDF 0 KB. */
 @media print {
   body.printing-qr4 > *:not(#qr-print-lembar) { display: none !important; }
   body.printing-qr4 #qr-print-lembar { display: block; }
-  #qr-print-lembar.kertas-a4 .qr-lembar { page: qr-a4; }
-  #qr-print-lembar.kertas-folio .qr-lembar { page: qr-folio; }
   .qr-lembar {
     display: flex; flex-wrap: wrap; align-content: flex-start;
     break-after: page; break-inside: avoid; page-break-inside: avoid;
